@@ -3,7 +3,7 @@
 //  VKey
 //
 //  Owns the engine configuration globals, the CGEventTap lifecycle and the
-//  Objective-C++ wrappers around the C++ engine APIs (macros, convert tool).
+//  Objective-C++ wrappers around the C++ engine APIs.
 //
 
 #import "VKBridge.h"
@@ -12,40 +12,26 @@
 using namespace std;
 
 NSNotificationName const VKStateDidChangeNotification = @"VKStateDidChangeNotification";
-NSNotificationName const VKQuickConvertDidRunNotification = @"VKQuickConvertDidRunNotification";
 
-//engine configuration globals (declared extern in Engine.h / VKGlobals.h)
+// Engine configuration globals (declared extern in Engine.h / VKGlobals.h).
+// Note: vTelexStyle and vTeencode are defined inside Sources/Engine/Engine.cpp.
 int vLanguage = 1;
-int vInputType = 0;
-int vFreeMark = 0;
-int vCodeTable = 0;
 int vCheckSpelling = 1;
 int vUseModernOrthography = 1;
-int vQuickTelex = 0;
+int vRestoreIfWrongSpelling = 1;
 int vSwitchKeyStatus = VKEY_DEFAULT_SWITCH_STATUS;
-int vRestoreIfWrongSpelling = 0;
 int vFixRecommendBrowser = 1;
-int vUseMacro = 1;
-int vUseMacroInEnglishMode = 1;
-int vAutoCapsMacro = 0;
-int vSendKeyStepByStep = 0;
 int vUseSmartSwitchKey = 1;
-int vUpperCaseFirstChar = 0;
-int vTempOffSpelling = 0;
-int vAllowConsonantZFWJ = 0;
-int vQuickStartConsonant = 0;
-int vQuickEndConsonant = 0;
-int vRememberCode = 1;
+int vAutoSwitchByTyping = 1;
+int vPauseAutoAfterManual = 1;
 int vOtherLanguage = 1;
 int vUseJISLanguageKeys = 0;
 int vKeyboardMode = 0;
-int vTempOffOpenKey = 0;
-int vFixChromiumBrowser = 0;
 int vPerformLayoutCompat = 0;
 int vFixSpotlight = 1;
 int vUseAXReplacement = 1;
 
-//implemented in VKEngineHook.mm
+// Implemented in VKEngineHook.mm
 extern "C" {
     void VKEngineInit(void);
     bool VKLastHardwareKeyboardIsJIS(void);
@@ -55,20 +41,24 @@ extern "C" {
     void OnActiveAppChanged(void);
     void VKFrontMostAppChanged(void);
     void VKReloadExcludedApps(void);
-    void OnTableCodeChange(void);
+    void VKReloadAutoSwitchSettings(void);
+    bool VKAutoSwitchForFrontApp(void);
+    void VKSetAutoSwitchForFrontApp(bool enabled);
+    void VKManualLanguageSwitchFromUI(int language);
     void OnInputMethodChanged(void);
     void OnSpellCheckingChanged(void);
-    NSString* ConvertUtil(NSString* str);
     void VKSetEngineSuspended(bool suspended);
 }
 
 static CFMachPortRef      _eventTap = NULL;
 static CFRunLoopSourceRef _runLoopSource = NULL;
+static NSTimer*           _tapWatchdog = nil;
 static BOOL               _tapRunning = NO;
 
 extern "C" void VKReEnableEventTap(void) {
     if (_eventTap) {
         CGEventTapEnable(_eventTap, true);
+        RequestNewSession();
     }
 }
 
@@ -81,9 +71,6 @@ static void postStateChanged(void) {
         [[NSNotificationCenter defaultCenter] postNotificationName:VKStateDidChangeNotification object:nil];
     });
 }
-
-@implementation VKMacroItem
-@end
 
 @implementation VKBridge
 
@@ -100,6 +87,7 @@ static void postStateChanged(void) {
                              (1 << kCGEventFlagsChanged) |
                              (1 << kCGEventLeftMouseDown) |
                              (1 << kCGEventRightMouseDown) |
+                             (1 << kCGEventOtherMouseDown) |
                              (1 << kCGEventLeftMouseDragged) |
                              (1 << kCGEventRightMouseDragged));
 
@@ -117,11 +105,30 @@ static void postStateChanged(void) {
     CFRunLoopAddSource(CFRunLoopGetMain(), _runLoopSource, kCFRunLoopCommonModes);
     CGEventTapEnable(_eventTap, true);
 
+    // Watchdog (Vikey D1): if macOS silently disables or invalidates the tap, restore it.
+    [_tapWatchdog invalidate];
+    _tapWatchdog = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer* _Nonnull timer) {
+        if (!_eventTap) return;
+        if (!CFMachPortIsValid(_eventTap)) {
+            [VKBridge stopEventTap];
+            [VKBridge startEventTap];
+            RequestNewSession();
+            return;
+        }
+        if (!CGEventTapIsEnabled(_eventTap)) {
+            VKReEnableEventTap();
+        }
+    }];
+    _tapWatchdog.tolerance = 0.5;
+
     _tapRunning = YES;
     return YES;
 }
 
 + (BOOL)stopEventTap {
+    [_tapWatchdog invalidate];
+    _tapWatchdog = nil;
+
     if (_tapRunning) {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), _runLoopSource, kCFRunLoopCommonModes);
         CFRelease(_runLoopSource);
@@ -147,38 +154,44 @@ static void postStateChanged(void) {
 }
 
 + (void)setLanguage:(int)language {
-    vLanguage = language;
+    VKManualLanguageSwitchFromUI(language);
     [prefs() setInteger:language forKey:@"InputMethod"];
     if (HAS_BEEP(vSwitchKeyStatus)) {
         NSBeep();
     }
-    startNewSession();
-    OnInputMethodChanged(); //persist for smart switch
+    OnInputMethodChanged(); // persist for smart switch
     postStateChanged();
 }
 
 + (BOOL)lastHardwareKeyboardIsJIS { return VKLastHardwareKeyboardIsJIS(); }
 + (BOOL)inputSourceIsLatin { return VKInputSourceIsLatin(); }
+
 + (void)setKeyboardMode:(int)mode {
     vKeyboardMode = mode;
     RequestNewSession();
 }
 
-+ (void)setInputType:(int)inputType {
-    vInputType = inputType;
-    [prefs() setInteger:inputType forKey:@"InputType"];
-    postStateChanged();
-}
-
-+ (void)setCodeTable:(int)codeTable {
-    vCodeTable = codeTable;
-    [prefs() setInteger:codeTable forKey:@"CodeTable"];
-    OnTableCodeChange(); //reload macro content + persist for remember-code
++ (void)setTelexStyle:(int)style {
+    vTelexStyle = style;
+    [prefs() setInteger:style forKey:@"TelexStyle"];
+    RequestNewSession();
     postStateChanged();
 }
 
 + (void)spellCheckingChanged {
     OnSpellCheckingChanged();
+}
+
++ (void)reloadAutoSwitchSettings {
+    VKReloadAutoSwitchSettings();
+}
+
++ (BOOL)autoSwitchEnabledForFrontApp {
+    return VKAutoSwitchForFrontApp();
+}
+
++ (void)setAutoSwitchForFrontApp:(BOOL)enabled {
+    VKSetAutoSwitchForFrontApp(enabled);
 }
 
 + (void)requestNewSession {
@@ -217,151 +230,6 @@ static void postStateChanged(void) {
     vLanguage = language;
     [prefs() setInteger:language forKey:@"InputMethod"];
     postStateChanged();
-}
-
-+ (void)engineDidChangeCodeTable:(int)codeTable {
-    vCodeTable = codeTable;
-    [prefs() setInteger:codeTable forKey:@"CodeTable"];
-    OnTableCodeChange();
-    postStateChanged();
-}
-
-+ (void)engineRequestsQuickConvert {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        BOOL ok = [self quickConvertClipboard];
-        [[NSNotificationCenter defaultCenter] postNotificationName:VKQuickConvertDidRunNotification
-                                                            object:@(ok)];
-    });
-}
-
-#pragma mark - Macros
-
-+ (NSArray<VKMacroItem *> *)allMacros {
-    vector<vector<Uint32>> keys;
-    vector<string> texts;
-    vector<string> contents;
-    getAllMacro(keys, texts, contents);
-
-    NSMutableArray<VKMacroItem *> *result = [NSMutableArray arrayWithCapacity:texts.size()];
-    for (size_t i = 0; i < texts.size(); i++) {
-        VKMacroItem *item = [[VKMacroItem alloc] init];
-        item.text = [NSString stringWithUTF8String:texts[i].c_str()] ?: @"";
-        item.content = [NSString stringWithUTF8String:contents[i].c_str()] ?: @"";
-        [result addObject:item];
-    }
-    return result;
-}
-
-+ (BOOL)hasMacro:(NSString *)text {
-    return hasMacro(string([text UTF8String]));
-}
-
-+ (void)addMacro:(NSString *)text content:(NSString *)content {
-    addMacro(string([text UTF8String]), string([content UTF8String]));
-    [self persistMacroData];
-}
-
-+ (BOOL)deleteMacro:(NSString *)text {
-    BOOL ok = deleteMacro(string([text UTF8String]));
-    if (ok)
-        [self persistMacroData];
-    return ok;
-}
-
-+ (void)importMacrosFromFile:(NSString *)path append:(BOOL)append {
-    readFromFile(string([path UTF8String]), append);
-    [self persistMacroData];
-}
-
-+ (void)exportMacrosToFile:(NSString *)path {
-    saveToFile(string([path UTF8String]));
-}
-
-+ (void)persistMacroData {
-    vector<Byte> macroData;
-    getMacroSaveData(macroData);
-    NSData* data = [NSData dataWithBytes:macroData.data() length:macroData.size()];
-    [prefs() setObject:data forKey:@"macroData"];
-}
-
-#pragma mark - Convert tool
-
-+ (BOOL)convertAlertWhenCompleted { return !convertToolDontAlertWhenCompleted; }
-+ (void)setConvertAlertWhenCompleted:(BOOL)value {
-    convertToolDontAlertWhenCompleted = !value;
-    [prefs() setBool:value forKey:@"convertToolAlertWhenCompleted"];
-}
-
-+ (BOOL)convertToAllCaps { return convertToolToAllCaps; }
-+ (void)setConvertToAllCaps:(BOOL)value {
-    convertToolToAllCaps = value;
-    [prefs() setBool:value forKey:@"convertToolToAllCaps"];
-}
-
-+ (BOOL)convertToAllNonCaps { return convertToolToAllNonCaps; }
-+ (void)setConvertToAllNonCaps:(BOOL)value {
-    convertToolToAllNonCaps = value;
-    [prefs() setBool:value forKey:@"convertToolToAllNonCaps"];
-}
-
-+ (BOOL)convertToCapsFirstLetter { return convertToolToCapsFirstLetter; }
-+ (void)setConvertToCapsFirstLetter:(BOOL)value {
-    convertToolToCapsFirstLetter = value;
-    [prefs() setBool:value forKey:@"convertToolToCapsFirstLetter"];
-}
-
-+ (BOOL)convertToCapsEachWord { return convertToolToCapsEachWord; }
-+ (void)setConvertToCapsEachWord:(BOOL)value {
-    convertToolToCapsEachWord = value;
-    [prefs() setBool:value forKey:@"convertToolToCapsEachWord"];
-}
-
-+ (BOOL)convertRemoveMark { return convertToolRemoveMark; }
-+ (void)setConvertRemoveMark:(BOOL)value {
-    convertToolRemoveMark = value;
-    [prefs() setBool:value forKey:@"convertToolRemoveMark"];
-}
-
-+ (int)convertFromCode { return convertToolFromCode; }
-+ (void)setConvertFromCode:(int)value {
-    convertToolFromCode = value;
-    [prefs() setInteger:value forKey:@"convertToolFromCode"];
-}
-
-+ (int)convertToCode { return convertToolToCode; }
-+ (void)setConvertToCode:(int)value {
-    convertToolToCode = value;
-    [prefs() setInteger:value forKey:@"convertToolToCode"];
-}
-
-+ (int)convertHotKey { return convertToolHotKey; }
-+ (void)setConvertHotKey:(int)value {
-    convertToolHotKey = value;
-    [prefs() setInteger:value forKey:@"convertToolHotKey"];
-}
-
-+ (BOOL)quickConvertClipboard {
-    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
-    NSString *htmlString = [pasteboard stringForType:NSPasteboardTypeHTML];
-    NSString *rawString = [pasteboard stringForType:NSPasteboardTypeString];
-    BOOL converted = NO;
-    if (htmlString != nil) {
-        htmlString = ConvertUtil(htmlString);
-        converted = YES;
-    }
-    if (rawString != nil) {
-        rawString = ConvertUtil(rawString);
-        converted = YES;
-    }
-    if (converted) {
-        [pasteboard clearContents];
-        if (htmlString != nil)
-            [pasteboard setString:htmlString forType:NSPasteboardTypeHTML];
-        if (rawString != nil)
-            [pasteboard setString:rawString forType:NSPasteboardTypeString];
-        return YES;
-    }
-    return NO;
 }
 
 @end

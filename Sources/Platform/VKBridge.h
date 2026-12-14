@@ -13,18 +13,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Posted (on the main queue) whenever the engine changes state behind the
-/// UI's back: language switched by hotkey, smart-switch on app change, …
+/// UI's back: language switched by hotkey, smart-switch on app change, auto-switch, …
 extern NSNotificationName const VKStateDidChangeNotification;
-
-/// Posted (on the main queue) when the quick-convert hotkey is pressed.
-/// Object is an NSNumber (BOOL) indicating whether the conversion succeeded.
-extern NSNotificationName const VKQuickConvertDidRunNotification;
-
-/// One shortcut entry shown in the macro table.
-@interface VKMacroItem : NSObject
-@property (nonatomic, copy) NSString *text;
-@property (nonatomic, copy) NSString *content;
-@end
 
 @interface VKBridge : NSObject
 
@@ -38,15 +28,18 @@ extern NSNotificationName const VKQuickConvertDidRunNotification;
 
 #pragma mark - State changes driven by the UI
 
-/// Toggle Vietnamese/English, persist and inform the smart-switch store.
+/// Toggle Vietnamese/English, pause auto-switch for 5s, persist and inform smart-switch.
 + (void)toggleLanguage;
 + (void)setLanguage:(int)language;
 + (BOOL)lastHardwareKeyboardIsJIS;
 + (BOOL)inputSourceIsLatin;
 + (void)setKeyboardMode:(int)mode;
-+ (void)setInputType:(int)inputType;
-+ (void)setCodeTable:(int)codeTable;
++ (void)setTelexStyle:(int)style;
 + (void)spellCheckingChanged;
++ (void)reloadAutoSwitchSettings;
++ (BOOL)autoSwitchEnabledForFrontApp;
++ (void)setAutoSwitchForFrontApp:(BOOL)enabled;
+
 /// Tell the engine a new typing session begins (space switch, …).
 + (void)requestNewSession;
 /// Smart switch: the frontmost application changed.
@@ -57,43 +50,16 @@ extern NSNotificationName const VKQuickConvertDidRunNotification;
 /// Reload the "don't touch" app list after the UI edited it (menu-bar toggle
 /// or settings), re-evaluating the current app immediately.
 + (void)reloadExcludedApps;
-/// Reload vSwitchKeyStatus & friends after the UI edited them.
+/// Reload vSwitchKeyStatus after the UI edited it.
 + (void)persistSwitchKeyStatus;
 
-/// Suspend/resume Vietnamese processing — used while VKey's own text UI (the
-/// clipboard search field) is up so typed keys arrive raw.
+/// Suspend/resume Vietnamese processing — used while recording hotkeys.
 + (void)setEngineSuspended:(BOOL)suspended;
 
 #pragma mark - State changes driven by the engine (do not call from UI)
 
 + (void)engineDidSwitchLanguage;
 + (void)engineDidChangeLanguage:(int)language;
-+ (void)engineDidChangeCodeTable:(int)codeTable;
-+ (void)engineRequestsQuickConvert;
-
-#pragma mark - Macros
-
-+ (NSArray<VKMacroItem *> *)allMacros;
-+ (BOOL)hasMacro:(NSString *)text;
-+ (void)addMacro:(NSString *)text content:(NSString *)content;
-+ (BOOL)deleteMacro:(NSString *)text;
-+ (void)importMacrosFromFile:(NSString *)path append:(BOOL)append;
-+ (void)exportMacrosToFile:(NSString *)path;
-
-#pragma mark - Convert tool
-
-@property (class, nonatomic) BOOL convertAlertWhenCompleted;
-@property (class, nonatomic) BOOL convertToAllCaps;
-@property (class, nonatomic) BOOL convertToAllNonCaps;
-@property (class, nonatomic) BOOL convertToCapsFirstLetter;
-@property (class, nonatomic) BOOL convertToCapsEachWord;
-@property (class, nonatomic) BOOL convertRemoveMark;
-@property (class, nonatomic) int convertFromCode;
-@property (class, nonatomic) int convertToCode;
-@property (class, nonatomic) int convertHotKey;
-
-/// Convert the current clipboard content. Returns NO when the clipboard is empty.
-+ (BOOL)quickConvertClipboard;
 
 @end
 

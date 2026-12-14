@@ -27,6 +27,27 @@ VKKey VKJISToLogicalKey(Uint16 physicalKeycode, bool shift) {
     }
 }
 
+VKKey VKJISKeyForEngine(Uint16 physicalKeycode, bool shift) {
+    switch (physicalKeycode) {
+        case 19: if (shift) return {KEY_QUOTE, true}; break;          // JIS "
+        case 26: if (shift) return {KEY_QUOTE, false}; break;         // JIS '
+        case 28: if (shift) return {KEY_9, true}; break;              // JIS (
+        case 25: if (shift) return {KEY_0, true}; break;              // JIS )
+        case 39: return {static_cast<Uint16>(shift ? KEY_8 : KEY_SEMICOLON), true};        // JIS * / :
+        case 41: if (shift) return {KEY_EQUALS, true}; break;         // JIS +
+        case 27: if (shift) return {KEY_EQUALS, false}; break;        // JIS =
+        case 24: return {static_cast<Uint16>(shift ? KEY_BACKQUOTE : KEY_6), true};        // JIS ~ / ^
+        case 22: if (shift) return {KEY_7, true}; break;              // JIS &
+        default: break;
+    }
+    return VKJISToLogicalKey(physicalKeycode, shift);
+}
+
+bool VKShouldTreatAsCapsForCharacter(bool isJIS, bool jisLogicalShift, bool shiftFlag,
+                                     bool capsLockFlag, bool isLetterKey) {
+    return (isJIS ? jisLogicalShift : shiftFlag) || (capsLockFlag && isLetterKey);
+}
+
 Uint16 VKLogicalToJISKeycode(Uint16 logicalKeycode) {
     switch (logicalKeycode) {
         case 33: return 30;
