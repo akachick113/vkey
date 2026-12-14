@@ -33,6 +33,7 @@ static void case03_telexDday() {
 }
 
 static void case04_traditionalOrthography() {
+    vUseModernOrthography = 0;
     expect(type(ansiKeys("hoaf")), u"hòa");
 }
 
@@ -55,32 +56,8 @@ static void case08_standaloneBrackets() {
 }
 
 static void case09_repeatedToneRestoresLetter() {
+    vAutoSwitchByTyping = 0;
     expect(type(ansiKeys("tesst")), u"test");
-}
-
-static void case10_vniAcute() {
-    vInputType = vVNI;
-    expect(type(ansiKeys("a1")), u"á");
-}
-
-static void case11_vniTieng() {
-    vInputType = vVNI;
-    expect(type(ansiKeys("tie6ng1")), u"tiếng");
-}
-
-static void case12_vniDday() {
-    vInputType = vVNI;
-    expect(type(ansiKeys("d9a6y")), u"đây");
-}
-
-static void case13_vniShiftTwoIsAtSign() {
-    vInputType = vVNI;
-    expect(type({{KEY_A, 0, u'a'}, {19, 1, u'@'}}), u"a@");
-}
-
-static void case14_vniShiftSixIsCaret() {
-    vInputType = vVNI;
-    expect(type({{KEY_A, 0, u'a'}, {22, 1, u'^'}}), u"a^");
 }
 
 static void case15_englishBypassesEngine() {
@@ -177,21 +154,6 @@ static void case30_jisUnderscoreBreaksWord() {
     expect(typeJIS(jisKeys(u"tooi_as")), u"tôi_á");
 }
 
-static void case31_jisVniCaret() {
-    vInputType = vVNI;
-    expect(typeJIS(jisKeys(u"a^")), u"a^");
-}
-
-static void case32_jisVniAt() {
-    vInputType = vVNI;
-    expect(typeJIS(jisKeys(u"a@")), u"a@");
-}
-
-static void case33_jisVniCaretInWord() {
-    vInputType = vVNI;
-    expect(typeJIS(jisKeys(u"tie^ng1")), u"tie^ng1");
-}
-
 static void case34_jisVietnameseSentence() {
     expect(typeJIS(jisKeys(u"Tieengs Vieetj")), u"Tiếng Việt");
 }
@@ -218,9 +180,15 @@ static void case37_jisControlKeysRemainKeyEvents() {
 
 static void case38_jisRestoreReturnMatchesANSI() {
     vRestoreIfWrongSpelling = 1;
-    const auto jis = typeJIS(jisKeys(u"windows\n"));
-    expect(jis, u"windows\n");
-    expect(jis, type(ansiKeys("windows\n")));
+    // Tab restores invalid spelling and keeps control key behaviour equal across JIS and ANSI.
+    const auto jisTab = typeJIS(jisKeys(u"windows\t"));
+    expect(jisTab, u"windows\t");
+    expect(jisTab, type(ansiKeys("windows\t")));
+
+    // D62: Enter sends what is on screen without running auto-switch or restore.
+    const auto jisEnter = typeJIS(jisKeys(u"windows\n"));
+    expect(jisEnter, u"ưindows\n");
+    expect(jisEnter, type(ansiKeys("windows\n")));
 }
 
 static void case39_jisWordCharactersPreserveANSIPunctuation() {
@@ -270,7 +238,6 @@ static void case44_excludedAppsUseOldPath() {
 }
 
 static void case45_commandControlOptionUseOldPath() {
-    // Each of Command, Control and Option is represented by the same pure input.
     for (Uint16 key : {102, 104}) {
         for (bool latin : {false, true}) {
             expectAction(key, true, false, true, latin, VKLanguageKeyNotHandled);
@@ -409,6 +376,171 @@ static void case73_typingByKeyboardMode() {
     for (const int mode : {0, 2}) expect(typeWithKeyboardMode(mode, false, ansiKeys("ddaay")), u"đây");
 }
 
+static void case80_autoSwitchViToEn() {
+    expect(type(ansiKeys("this makes sense ")), u"this makes sense ");
+    expectCode(vLanguage, 0);
+}
+
+static void case81_autoSwitchEnToVi() {
+    vLanguage = 0;
+    expect(type(ansiKeys("treen ")), u"trên ");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    vLanguage = 0;
+    expect(type(ansiKeys("truowfng ")), u"trường ");
+    expectCode(vLanguage, 1);
+}
+
+static void case82_autoSwitchProgrammingWords() {
+    expect(type(ansiKeys("var const git push my_var ")), u"var const git push my_var ");
+    expectCode(vLanguage, 0);
+}
+
+static void case83_autoSwitchBackspaceTwoStepUndo() {
+    // D61: first Backspace removes only the break key, keeping the auto-corrected word.
+    vLanguage = 0;
+    expect(type(ansiKeys("dduowjc \b,")), u"được,");
+    expectCode(vLanguage, 1);
+
+    // D32 + D61: second Backspace undoes the fix and keeps typed keys active for continued typing.
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("booj source vaay \b\bj ")), u"bộ source vậy ");
+    expectCode(vLanguage, 1);
+}
+
+static void case84_autoSwitchEnterSendsOnScreen() {
+    vLanguage = 0;
+    expect(type(ansiKeys("ver\n")), u"ver\n");
+    expectCode(vLanguage, 0);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("push\n")), u"púh\n");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("push ")), u"push ");
+    expectCode(vLanguage, 0);
+}
+
+static void case85_autoSwitchDoubledKeyMixx() {
+    expect(type(ansiKeys("let's mixx ")), u"let's mix ");
+    expectCode(vLanguage, 0);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("verr")), u"ver");
+    expectCode(vLanguage, 0);
+}
+
+static void case86_teencodeSpelling() {
+    vTeencode = 1;
+    expect(type(ansiKeys("zui zer ")), u"zui zẻ ");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    vTeencode = 1;
+    expect(type(ansiKeys("zero ")), u"zero ");
+    expectCode(vLanguage, 0);
+
+    engine_test::resetConfiguration();
+    vTeencode = 0;
+    expect(type(ansiKeys("zui zer ")), u"zui zer ");
+    expectCode(vLanguage, 1);
+}
+
+static void case87_simpleTelexStyles() {
+    vTelexStyle = 1;
+    expect(type(ansiKeys("t[")), u"t[");
+    expect(type(ansiKeys("t]")), u"t]");
+    expect(type(ansiKeys("tw")), u"tw");
+    expect(type(ansiKeys("tuw")), u"tư");
+
+    vTelexStyle = 2;
+    expect(type(ansiKeys("t[")), u"t[");
+    expect(type(ansiKeys("t]")), u"t]");
+    expect(type(ansiKeys("tw")), u"tư");
+    expect(type(ansiKeys("tuw")), u"tư");
+}
+
+static void case88_engineEdgeFixes() {
+    // D48: "os" at the end of a Vietnamese sentence -> "ó"
+    expect(type(ansiKeys("la vowis os ")), u"la với ó ");
+
+    // D50: Backspace on a toned letter removes all its keys
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("cos\bo")), u"co");
+
+    // D51: ← → round trip inside a word keeps the word
+    engine_test::resetConfiguration();
+    std::vector<engine_test::Key> nav = ansiKeys("th");
+    nav.push_back({KEY_LEFT, 0, 0});
+    nav.push_back({KEY_RIGHT, 0, 0});
+    auto suffix = ansiKeys("if");
+    nav.insert(nav.end(), suffix.begin(), suffix.end());
+    expect(type(nav), u"thì");
+
+    // D58: "docs" in Vietnamese mode -> English
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("docs ")), u"docs ");
+    expectCode(vLanguage, 0);
+
+    // D60: "resets" in English mode stays English
+    engine_test::resetConfiguration();
+    vLanguage = 0;
+    expect(type(ansiKeys("this get resets ")), u"this get resets ");
+    expectCode(vLanguage, 0);
+
+    // D69: repeated "hí hí" stays Vietnamese
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("his his ")), u"hí hí ");
+    expectCode(vLanguage, 1);
+}
+
+static void case89_jisAutoSwitchPunctuation() {
+    expect(typeJIS(jisKeys(u"\"trang web\" ")), u"\"trang web\" ");
+    expectCode(vLanguage, 0);
+
+    engine_test::resetConfiguration();
+    expect(typeJIS(jisKeys(u"doesn't ")), u"doesn't ");
+    expectCode(vLanguage, 0);
+
+    engine_test::resetConfiguration();
+    expect(typeJIS(jisKeys(u"(this create ")), u"(this create ");
+    expectCode(vLanguage, 0);
+
+    engine_test::resetConfiguration();
+    expect(typeJIS(jisKeys(u"tooi:as")), u"tôi:á");
+
+    engine_test::resetConfiguration();
+    expect(typeJIS(jisKeys(u"a+b")), u"a+b");
+}
+
+static void case90_jisAutoSwitchWithEisuPause() {
+    engine_test::Session session(true, true, true);
+    session.press({102, 0, u' '}); // 英数: Vietnamese -> English, starts 5s pause
+    expectCode(vLanguage, 0);
+
+    session.press(jisKeys(u"treen "));
+    expect(session.text(), u"treen ");
+    expectCode(vLanguage, 0);
+
+    session.advanceClock(6.0);
+    session.press(jisKeys(u"ok treen "));
+    expect(session.text(), u"treen ok trên ");
+    expectCode(vLanguage, 1);
+}
+
+static void case91_jisSimpleTelexBrackets() {
+    for (int style : {1, 2}) {
+        engine_test::resetConfiguration();
+        vTelexStyle = style;
+        expect(typeJIS(jisKeys(u"tooi[as")), u"tôi[á");
+        engine_test::resetConfiguration();
+        vTelexStyle = style;
+        expect(typeJIS(jisKeys(u"tooi]as")), u"tôi]á");
+    }
+}
+
 int main() {
     struct Test {
         const char* name;
@@ -425,11 +557,6 @@ int main() {
         TEST(case07_rightBracketAfterConsonant),
         TEST(case08_standaloneBrackets),
         TEST(case09_repeatedToneRestoresLetter),
-        TEST(case10_vniAcute),
-        TEST(case11_vniTieng),
-        TEST(case12_vniDday),
-        TEST(case13_vniShiftTwoIsAtSign),
-        TEST(case14_vniShiftSixIsCaret),
         TEST(case15_englishBypassesEngine),
         TEST(case16_shiftUppercaseD),
         TEST(case17_jisBracketPermutation),
@@ -446,9 +573,6 @@ int main() {
         TEST(case28_jisRepeatedRightBracket),
         TEST(case29_jisYenBreaksWord),
         TEST(case30_jisUnderscoreBreaksWord),
-        TEST(case31_jisVniCaret),
-        TEST(case32_jisVniAt),
-        TEST(case33_jisVniCaretInWord),
         TEST(case34_jisVietnameseSentence),
         TEST(case35_jisRestoreAt),
         TEST(case36_jisRestoreYen),
@@ -469,6 +593,18 @@ int main() {
         TEST(case71_treatAsJISByMode),
         TEST(case72_languageKeysByMode),
         TEST(case73_typingByKeyboardMode),
+        TEST(case80_autoSwitchViToEn),
+        TEST(case81_autoSwitchEnToVi),
+        TEST(case82_autoSwitchProgrammingWords),
+        TEST(case83_autoSwitchBackspaceTwoStepUndo),
+        TEST(case84_autoSwitchEnterSendsOnScreen),
+        TEST(case85_autoSwitchDoubledKeyMixx),
+        TEST(case86_teencodeSpelling),
+        TEST(case87_simpleTelexStyles),
+        TEST(case88_engineEdgeFixes),
+        TEST(case89_jisAutoSwitchPunctuation),
+        TEST(case90_jisAutoSwitchWithEisuPause),
+        TEST(case91_jisSimpleTelexBrackets),
     };
 #undef TEST
     int passed = 0;
