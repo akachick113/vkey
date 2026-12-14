@@ -2,8 +2,7 @@
 //  SettingsRootView.swift
 //  VKey
 //
-//  Settings window: custom sidebar + detail pane. A hand-rolled sidebar avoids
-//  NavigationSplitView drawing its selection row into the titlebar on macOS 26.
+//  Cửa sổ cài đặt gọn nhẹ theo bảng màu song ngữ Việt–Nhật của VKey.
 //
 
 import SwiftUI
@@ -12,36 +11,26 @@ struct SettingsRootView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            VStack(spacing: 0) {
-                if state.selectedPage == .typing {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            header
-                            TypingPage()
-                        }
-                        .padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 28)
-                    }
-                } else {
-                    header.padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 18)
-                    Group {
-                        switch state.selectedPage {
-                        case .typing: EmptyView()
-                        case .macro: MacroPage()
-                        case .convert: ConvertPage()
-                        case .clipboard: ClipboardPage()
-                        case .system: SystemPage()
-                        case .about: AboutPage()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            header
+            tabBar
+            VKDivider()
+            Group {
+                switch state.selectedPage {
+                case .typing:
+                    VKPageContent { TypingPage() }
+                case .autoSwitch:
+                    AutoSwitchPage()
+                case .system:
+                    SystemPage()
+                case .about:
+                    AboutPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(VKTheme.windowBackground)
         }
-        .frame(minWidth: 860, maxWidth: 860, minHeight: 560, maxHeight: .infinity)
+        .frame(minWidth: 540, maxWidth: 540, minHeight: 500, maxHeight: .infinity)
+        .background(VKTheme.windowBackground)
         .ignoresSafeArea(.container, edges: .top)
         .onAppear {
             DispatchQueue.main.async {
@@ -49,8 +38,8 @@ struct SettingsRootView: View {
                     window.titlebarAppearsTransparent = true
                     window.titleVisibility = .hidden
                     window.isMovableByWindowBackground = true
-                    window.minSize = NSSize(width: 860, height: 560)
-                    window.maxSize = NSSize(width: 860, height: CGFloat.greatestFiniteMagnitude)
+                    window.minSize = NSSize(width: 540, height: 500)
+                    window.maxSize = NSSize(width: 540, height: CGFloat.greatestFiniteMagnitude)
                 }
             }
         }
@@ -58,67 +47,57 @@ struct SettingsRootView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text(state.selectedPage.title).font(.system(size: 24, weight: .bold))
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(VKTheme.textPrimary)
-            Spacer(minLength: 0)
-            if state.selectedPage == .typing {
-                HStack(spacing: 8) {
-                    Text("Bàn phím").font(.system(size: 11)).foregroundStyle(VKTheme.textSecondary)
-                        .fixedSize(horizontal: true, vertical: false)
-                    VKSegmented(title: "Bàn phím", selection: $state.keyboardMode,
-                                options: ["Tự động", "JIS (Nhật)", "Tiếng Anh (US)"])
-                        .frame(width: 300)
-                }
-            }
-        }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 28) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("VKey").font(.system(size: 20, weight: .bold)).foregroundStyle(VKTheme.textPrimary)
                 Text("Việt · 日本語").font(.system(size: 11)).foregroundStyle(VKTheme.textSecondary)
             }
-            .padding(.top, 38).padding(.horizontal, 8)
-            VStack(spacing: 6) {
-                ForEach(SettingsPage.allCases) { page in
-                    Button { state.selectedPage = page } label: {
-                        HStack(spacing: 10) {
-                            Circle().fill(state.selectedPage == page ? VKTheme.accent : .clear)
-                                .frame(width: 6, height: 6).accessibilityHidden(true)
-                            Text(page.title)
-                                .font(.system(size: 13, weight: state.selectedPage == page ? .semibold : .regular))
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(state.selectedPage == page ? VKTheme.accentText : VKTheme.textPrimary)
-                        .padding(.vertical, 10).padding(.horizontal, 12)
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                    .background {
-                        if state.selectedPage == page {
-                            RoundedRectangle(cornerRadius: 8).fill(VKTheme.card)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(VKTheme.border, lineWidth: 1))
-                        }
-                    }
-                    .accessibilityAddTraits(state.selectedPage == page ? .isSelected : [])
-                }
-            }
-            Spacer()
-            HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            HStack(spacing: 7) {
                 Circle().fill(state.accessibilityGranted ? VKTheme.ok : VKTheme.warningIcon)
                     .frame(width: 7, height: 7).accessibilityHidden(true)
                 Text(state.accessibilityGranted ? "Đã sẵn sàng" : "Cần quyền Trợ năng")
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(VKTheme.textSecondary)
-                Spacer(minLength: 0)
             }
-            .padding(10)
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .background(VKTheme.card, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(VKTheme.border, lineWidth: 1))
         }
-        .padding(14).frame(width: 200)
+        .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 12)
         .background(VKTheme.sidebarBackground)
-        .overlay(alignment: .trailing) { Rectangle().fill(VKTheme.border).frame(width: 1) }
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(SettingsPage.allCases) { page in
+                let selected = state.selectedPage == page
+                Button { state.selectedPage = page } label: {
+                    HStack(spacing: 6) {
+                        if selected {
+                            Circle().fill(VKTheme.accent).frame(width: 6, height: 6).accessibilityHidden(true)
+                        }
+                        Text(page.title)
+                            .lineLimit(1)
+                            .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    }
+                    .foregroundStyle(selected ? VKTheme.accentText : VKTheme.textSecondary)
+                    .padding(.vertical, 6).padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 7).fill(VKTheme.card)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(VKTheme.border, lineWidth: 1))
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(VKTheme.segmentTrack, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(VKTheme.border, lineWidth: 1))
+        .padding(.horizontal, 24).padding(.bottom, 12)
+        .background(VKTheme.sidebarBackground)
     }
 }

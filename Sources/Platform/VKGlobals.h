@@ -4,7 +4,7 @@
 //
 //  Pure-C declarations of the engine configuration globals so Swift can
 //  read/write them directly through the bridging header.
-//  Definitions live in VKBridge.mm (app-side) and the C++ engine.
+//  Definitions live in VKBridge.mm (app-side) and Sources/Engine/Engine.cpp.
 //
 
 #ifndef VKGlobals_h
@@ -20,32 +20,20 @@
 
 // See Engine.h for the meaning of each variable.
 extern int vLanguage;               // 0: English, 1: Vietnamese
-extern int vInputType;              // 0: Telex, 1: VNI, 2: Simple Telex 1, 3: Simple Telex 2
-extern int vFreeMark;
-extern int vCodeTable;              // 0: Unicode, 1: TCVN3, 2: VNI-Windows, 3: Unicode compound, 4: CP1258
+extern int vTelexStyle;             // 0: Telex, 1: Simple Telex 1, 2: Simple Telex 2 (defined in Engine.cpp)
 extern int vCheckSpelling;
 extern int vUseModernOrthography;
-extern int vQuickTelex;
-extern int vSwitchKeyStatus;        // hotkey bitfield (keycode | modifiers | beep | display char)
 extern int vRestoreIfWrongSpelling;
+extern int vTeencode;               // 0: Off, 1: On (defined in Engine.cpp)
+extern int vSwitchKeyStatus;        // hotkey bitfield (keycode | modifiers | beep | display char)
 extern int vFixRecommendBrowser;
-extern int vUseMacro;
-extern int vUseMacroInEnglishMode;
-extern int vAutoCapsMacro;
-extern int vSendKeyStepByStep;
 extern int vUseSmartSwitchKey;
-extern int vUpperCaseFirstChar;
-extern int vTempOffSpelling;
-extern int vAllowConsonantZFWJ;
-extern int vQuickStartConsonant;
-extern int vQuickEndConsonant;
-extern int vRememberCode;
+extern int vAutoSwitchByTyping;
+extern int vPauseAutoAfterManual;
 extern int vOtherLanguage;
 // Use 英数 / かな to coordinate the system input source and Vietnamese mode.
 extern int vUseJISLanguageKeys;
 extern int vKeyboardMode;
-extern int vTempOffOpenKey;
-extern int vFixChromiumBrowser;
 extern int vPerformLayoutCompat;
 // VKey addition: pace synthesized events & skip the empty-char hack in
 // Spotlight-like overlay search fields (they process input asynchronously,

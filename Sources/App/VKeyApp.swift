@@ -2,8 +2,8 @@
 //  VKeyApp.swift
 //  VKey
 //
-//  Menu-bar Vietnamese input method for macOS 26, built on the OpenKey
-//  engine with a SwiftUI interface.
+//  Menu-bar Vietnamese input method for macOS, combining Vikey's auto-switch
+//  engine with VKey's JIS keyboard support and SwiftUI interface.
 //
 
 import AppKit
@@ -30,7 +30,7 @@ struct VKeyApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
-        .defaultSize(width: 860, height: 600)
+        .defaultSize(width: 540, height: 580)
 
         Window("Chào mừng đến với VKey", id: "welcome") {
             WelcomePage()
@@ -64,7 +64,6 @@ struct MenuBarLabel: View {
 struct MenuContent: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject private var updater = UpdateChecker.shared
-    @ObservedObject private var clipboard = ClipboardManager.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -88,7 +87,15 @@ struct MenuContent: View {
                 Text("Đang gõ tiếng Nhật — bấm 英数 để về").disabled(true)
             }
 
+            Toggle("Tự chuyển Anh/Việt", isOn: $state.autoSwitchByTyping)
+
             if let bundleID = state.frontAppBundleID {
+                if !state.currentAppExcluded {
+                    Toggle("Tự chuyển ở \(excludeTargetName)", isOn: Binding(
+                        get: { state.frontAppAutoSwitch },
+                        set: { state.setFrontAppAutoSwitch($0) }
+                    ))
+                }
                 Toggle(isOn: Binding(
                     get: { state.currentAppExcluded },
                     set: { _ in state.toggleExcluded(bundleID: bundleID) }
@@ -99,15 +106,9 @@ struct MenuContent: View {
 
             Divider()
 
-            Picker("Kiểu gõ", selection: $state.inputType) {
-                ForEach(AppState.inputTypeNames.indices, id: \.self) { i in
-                    Text(AppState.inputTypeNames[i]).tag(i)
-                }
-            }
-
-            Picker("Bảng mã", selection: $state.codeTable) {
-                ForEach(AppState.codeTableNames.indices, id: \.self) { i in
-                    Text(AppState.codeTableNames[i]).tag(i)
+            Picker("Kiểu gõ", selection: $state.telexStyle) {
+                ForEach(AppState.telexStyleNames.indices, id: \.self) { i in
+                    Text(AppState.telexStyleNames[i]).tag(i)
                 }
             }
 
@@ -119,24 +120,8 @@ struct MenuContent: View {
 
             Divider()
 
-            Button("Chuyển mã nhanh") {
-                VKBridge.engineRequestsQuickConvert()
-            }
-            .dynamicShortcut(state.convertHotKey)
-
-            Button("Công cụ chuyển mã…") { open(.convert) }
-            Button("Gõ tắt…") { open(.macro) }
-
-            if clipboard.enabled {
-                Button("Lịch sử Clipboard") {
-                    ClipboardManager.shared.togglePicker()
-                }
-                .dynamicShortcut(clipboard.hotKey)
-            }
-
-            Divider()
-
             Button("Cài đặt VKey…") { open(.typing) }
+                .keyboardShortcut(",")
             Button("Giới thiệu VKey") { open(.about) }
             Button("Kiểm tra cập nhật…") { updater.checkForUpdates() }
                 .disabled(!updater.canCheckForUpdates)
@@ -150,7 +135,6 @@ struct MenuContent: View {
         }
     }
 
-    /// Short, friendly name of the app the exclude toggle acts on.
     private var excludeTargetName: String {
         if let name = state.frontAppName, !name.isEmpty { return name }
         if let bid = state.frontAppBundleID {
@@ -181,23 +165,15 @@ final class VKeyAppDelegate: NSObject, NSApplicationDelegate {
         let state = AppState.shared
         NSApp.setActivationPolicy(state.showIconOnDock ? .regular : .accessory)
 
-        // Seed the frontmost-app tracking so the menu-bar exclude item works
-        // before the first app switch.
         if let app = NSWorkspace.shared.frontmostApplication,
            app.bundleIdentifier != Bundle.main.bundleIdentifier {
             state.updateFrontApp(bundleID: app.bundleIdentifier, name: app.localizedName)
         }
 
         registerWorkspaceNotifications()
-        observeQuickConvert()
 
-        // clipboard history runs independently from the engine
-        ClipboardManager.shared.startIfEnabled()
-
-        // Sparkle owns scheduled checks, signed downloads and installation.
         UpdateChecker.shared.start()
 
-        // banner "Mở Cài đặt hệ thống" button asks us to (re-)register for AX
         NotificationCenter.default.addObserver(forName: .vkRequestAccessibility,
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -213,7 +189,6 @@ final class VKeyAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if state.showUIOnStartup || !state.accessibilityGranted {
-            // delay until the MenuBarExtra label is installed and can route the request
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.openSettingsWindow()
             }
@@ -230,19 +205,16 @@ final class VKeyAppDelegate: NSObject, NSApplicationDelegate {
     private func startEngine() {
         AppState.shared.accessibilityGranted = true
         if !VKBridge.startEventTap() {
-            // tap creation failed although AX is granted (e.g. permission revoked mid-flight)
             AppState.shared.accessibilityGranted = false
             askForAccessibility()
         }
     }
 
     private func askForAccessibility() {
-        // show the system prompt, then poll until granted
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         AXIsProcessTrustedWithOptions(options)
 
         permissionTimer?.invalidate()
-        // .common mode so the poll keeps firing while a modal sheet / menu tracking is up.
         let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] timer in
             if AXIsProcessTrusted() {
                 timer.invalidate()
@@ -263,22 +235,6 @@ final class VKeyAppDelegate: NSObject, NSApplicationDelegate {
         center.addObserver(self, selector: #selector(activeAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
     }
 
-    private func observeQuickConvert() {
-        NotificationCenter.default.addObserver(forName: .VKQuickConvertDidRun,
-                                               object: nil, queue: .main) { note in
-            let success = (note.object as? NSNumber)?.boolValue ?? false
-            Task { @MainActor in
-                guard VKBridge.convertAlertWhenCompleted || !success else { return }
-                let alert = NSAlert()
-                alert.messageText = success ? "Chuyển mã thành công!" : "Không có dữ liệu trong clipboard!"
-                alert.informativeText = success ? "Kết quả đã được lưu trong clipboard." : "Hãy sao chép một đoạn văn bản để chuyển đổi."
-                alert.addButton(withTitle: "OK")
-                alert.window.level = .statusBar
-                alert.runModal()
-            }
-        }
-    }
-
     @objc private func receiveWake(_ note: Notification) {
         _ = VKBridge.startEventTap()
     }
@@ -293,9 +249,6 @@ final class VKeyAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func activeAppChanged(_ note: Notification) {
         let tapRunning = VKBridge.isEventTapRunning()
-        // Track the frontmost non-VKey app so the menu-bar "exclude this app"
-        // item and the icon's excluded state stay current. Refresh the engine's
-        // exclude flag too (independent of smart switch).
         if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
            app.bundleIdentifier != Bundle.main.bundleIdentifier {
             AppState.shared.updateFrontApp(bundleID: app.bundleIdentifier, name: app.localizedName)
@@ -348,7 +301,7 @@ private struct ShortcutParser {
         let value = UInt32(bitPattern: status)
         let char = UInt8((value >> 24) & 0xFF)
         guard char != 0xFE && char != 0 else { return nil }
-        
+
         let key: KeyEquivalent
         if char == 49 || char == 32 {
             key = .space
@@ -360,13 +313,13 @@ private struct ShortcutParser {
                 key = KeyEquivalent(" ")
             }
         }
-        
+
         var modifiers: EventModifiers = []
         if value & 0x100 != 0 { _ = modifiers.insert(.control) }
         if value & 0x200 != 0 { _ = modifiers.insert(.option) }
         if value & 0x400 != 0 { _ = modifiers.insert(.command) }
         if value & 0x800 != 0 { _ = modifiers.insert(.shift) }
-        
+
         return (key, modifiers)
     }
 }

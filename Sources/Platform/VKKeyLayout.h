@@ -17,6 +17,9 @@ VKLanguageKeyAction VKLanguageKeyActionFor(Uint16 physicalKeycode, bool optionEn
                                           bool hasCommandControlOption, bool inputSourceIsLatin);
 
 VKKey VKJISToLogicalKey(Uint16 physicalKeycode, bool shift);
+VKKey VKJISKeyForEngine(Uint16 physicalKeycode, bool shift);
+bool VKShouldTreatAsCapsForCharacter(bool isJIS, bool jisLogicalShift, bool shiftFlag,
+                                     bool capsLockFlag, bool isLetterKey);
 Uint16 VKLogicalToJISKeycode(Uint16 logicalKeycode);
 Uint16 VKCurrentKeyCharacter(bool isJIS, Uint16 logicalKeycode, bool caps, Uint16 eventCharacter);
 // Printable logical word data on JIS; zero keeps control/encoded data on its existing path.
