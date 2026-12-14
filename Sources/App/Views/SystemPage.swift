@@ -2,7 +2,7 @@
 //  SystemPage.swift
 //  VKey
 //
-//  System integration: login item, dock/menu-bar icon, smart switching.
+//  Tích hợp hệ thống: khởi động, biểu tượng, loại trừ ứng dụng, tương thích và cập nhật.
 //
 
 import SwiftUI
@@ -14,12 +14,44 @@ struct SystemPage: View {
 
     var body: some View {
         VKPageContent {
-            VKSectionLabel("KHỞI ĐỘNG")
+            VKSectionLabel("KHỞI ĐỘNG & BIỂU TƯỢNG")
             VKCard {
                 VKSwitchRow("Khởi động cùng macOS", isOn: $state.runOnStartup)
                 VKDivider()
                 VKSwitchRow("Hiện bảng điều khiển khi khởi động", isOn: $state.showUIOnStartup)
+                VKDivider()
+                VKSwitchRow("Biểu tượng đơn sắc trên thanh menu", isOn: $state.grayIcon)
+                VKDivider()
+                VKSwitchRow("Hiện biểu tượng ở Dock", isOn: $state.showIconOnDock)
             }
+
+            VKSectionLabel("ỨNG DỤNG LOẠI TRỪ")
+            AppBundleListEditor(
+                apps: $state.excludedApps,
+                emptyHint: "Chưa có ứng dụng nào. Kéo thả ứng dụng vào đây, nhấn +, hoặc dùng menu \u{201C}Tắt VKey cho…\u{201D} trên thanh menu.",
+                panelMessage: "Chọn ứng dụng để loại trừ (VKey sẽ không xử lý phím trong ứng dụng đó)"
+            )
+            Text("Trong các ứng dụng này, VKey bỏ qua hoàn toàn — gõ như khi chưa cài (phù hợp terminal, IDE, game…).")
+                .font(.footnote)
+                .foregroundStyle(VKTheme.textSecondary)
+
+            VKSectionLabel("TƯƠNG THÍCH")
+            VKCard {
+                VKRow(title: "Sửa lỗi gợi ý của trình duyệt và Excel",
+                      subtitle: "Tự bỏ qua trong Adobe/Affinity để không hiện ký tự lỗi (ô vuông ✕).") {
+                    Toggle("Sửa lỗi gợi ý của trình duyệt và Excel", isOn: $state.fixRecommendBrowser)
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(VKTheme.accent)
+                }
+                VKDivider()
+                VKSwitchRow("Hỗ trợ Trợ năng cho Spotlight, Raycast, Alfred", isOn: $state.fixSpotlight)
+                VKDivider()
+                VKSwitchRow("Tắt Tiếng Việt khi dùng bàn phím ngôn ngữ khác", isOn: $state.otherLanguage)
+                VKDivider()
+                VKSwitchRow("Tương thích bố cục bàn phím khác QWERTY", isOn: $state.performLayoutCompat)
+            }
+            Text("Khi trang Bộ gõ đang gõ kiểu JIS (Tự động với bàn phím JIS, hoặc chọn JIS), tuỳ chọn bố cục khác QWERTY không có tác dụng.")
+                .font(.footnote)
+                .foregroundStyle(VKTheme.textSecondary)
 
             VKSectionLabel("CẬP NHẬT")
             VKCard {
@@ -79,40 +111,6 @@ struct SystemPage: View {
                         .padding(.vertical, 11).padding(.horizontal, 16)
                 }
             }
-
-            VKSectionLabel("BIỂU TƯỢNG")
-            VKCard {
-                VKSwitchRow("Biểu tượng đơn sắc trên thanh menu", isOn: $state.grayIcon)
-                VKDivider()
-                VKSwitchRow("Hiện biểu tượng ở Dock", isOn: $state.showIconOnDock)
-            }
-
-            VKSectionLabel("CHUYỂN CHẾ ĐỘ THÔNG MINH")
-            VKCard {
-                VKSwitchRow("Tự nhớ chế độ gõ theo từng ứng dụng", isOn: $state.useSmartSwitchKey)
-                VKDivider()
-                VKSwitchRow("Tự nhớ bảng mã theo từng ứng dụng", isOn: $state.rememberCode)
-            }
-
-            VKSectionLabel("ỨNG DỤNG LOẠI TRỪ")
-            AppBundleListEditor(
-                apps: $state.excludedApps,
-                emptyHint: "Chưa có ứng dụng nào. Kéo thả ứng dụng vào đây, nhấn +, hoặc dùng menu \u{201C}Tắt VKey cho…\u{201D} trên thanh menu.",
-                panelMessage: "Chọn ứng dụng để loại trừ (VKey sẽ không xử lý phím trong ứng dụng đó)"
-            )
-            Text("Trong các ứng dụng này, VKey bỏ qua hoàn toàn — gõ như khi chưa cài (phù hợp terminal, IDE, game…). Khác với \u{201C}nhớ chế độ theo app\u{201D}: loại trừ là tắt cứng, luôn ưu tiên.")
-                .font(.footnote)
-                .foregroundStyle(VKTheme.textSecondary)
-
-            VKSectionLabel("TƯƠNG THÍCH NÂNG CAO")
-            VKCard {
-                VKSwitchRow("Gửi phím từng bước (chậm nhưng tương thích cao)", isOn: $state.sendKeyStepByStep)
-                VKDivider()
-                VKSwitchRow("Tương thích bố cục bàn phím khác QWERTY", isOn: $state.performLayoutCompat)
-            }
-            Text("Khi trang Bộ gõ đang gõ kiểu JIS (Tự động với bàn phím JIS, hoặc chọn JIS), tuỳ chọn này không có tác dụng.")
-                .font(.footnote)
-                .foregroundStyle(VKTheme.textSecondary)
 
             VKCard {
                 HStack {

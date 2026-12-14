@@ -220,7 +220,6 @@ private struct HotkeyRecorderRepresentable: NSViewRepresentable {
                 rejectedKeyInModifierSequence = false
                 Task { @MainActor in
                     VKBridge.setEngineSuspended(true)
-                    ClipboardManager.shared.suspendHotKey()
                 }
 
                 monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown]) { [weak self] event in
@@ -342,7 +341,6 @@ private struct HotkeyRecorderRepresentable: NSViewRepresentable {
                 self.monitor = nil
                 Task { @MainActor in
                     VKBridge.setEngineSuspended(false)
-                    ClipboardManager.shared.resumeHotKey()
                 }
             }
         }
@@ -352,7 +350,6 @@ private struct HotkeyRecorderRepresentable: NSViewRepresentable {
                 NSEvent.removeMonitor(monitor)
                 Task { @MainActor in
                     VKBridge.setEngineSuspended(false)
-                    ClipboardManager.shared.resumeHotKey()
                 }
             }
         }

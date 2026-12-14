@@ -4,7 +4,7 @@
 //
 //  Single source of truth for the UI. Mirrors the engine's C globals and
 //  UserDefaults, and reacts to engine-driven changes (hotkey switch,
-//  smart switch) through VKStateDidChangeNotification.
+//  smart switch, auto switch) through VKStateDidChangeNotification.
 //
 
 import AppKit
@@ -14,15 +14,13 @@ import ServiceManagement
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case typing, macro, convert, clipboard, system, about
+    case typing, autoSwitch, system, about
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .typing: return "Bộ gõ"
-        case .macro: return "Gõ tắt"
-        case .convert: return "Chuyển mã"
-        case .clipboard: return "Clipboard"
+        case .autoSwitch: return "Tự chuyển"
         case .system: return "Hệ thống"
         case .about: return "Giới thiệu"
         }
@@ -37,8 +35,7 @@ final class AppState: ObservableObject {
         KBGetLayoutType(Int16(LMGetKbdType())) == kKeyboardJIS
     }
 
-    static let inputTypeNames = ["Telex", "VNI", "Simple Telex 1", "Simple Telex 2"]
-    static let codeTableNames = ["Unicode dựng sẵn", "TCVN3 (ABC)", "VNI Windows", "Unicode tổ hợp", "Vietnamese Locale CP 1258"]
+    static let telexStyleNames = ["Telex", "Telex đơn giản 1", "Telex đơn giản 2"]
 
     private let defaults = UserDefaults.standard
     private var suppressCallbacks = false
@@ -55,17 +52,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    @Published var inputType: Int {
+    @Published var telexStyle: Int {
         didSet {
-            guard !suppressCallbacks, inputType != Int(vInputType) else { return }
-            VKBridge.setInputType(Int32(inputType))
-        }
-    }
-
-    @Published var codeTable: Int {
-        didSet {
-            guard !suppressCallbacks, codeTable != Int(vCodeTable) else { return }
-            VKBridge.setCodeTable(Int32(codeTable))
+            guard !suppressCallbacks, telexStyle != Int(vTelexStyle) else { return }
+            VKBridge.setTelexStyle(Int32(telexStyle))
         }
     }
 
@@ -89,35 +79,75 @@ final class AppState: ObservableObject {
     @Published private(set) var hardwareKeyboardIsJIS: Bool
     @Published private(set) var inputSourceIsLatin: Bool
 
-    // MARK: Typing options
+    // MARK: Auto-switch options
 
-    @Published var checkSpelling: Bool { didSet { set("Spelling", &vCheckSpelling, checkSpelling); VKBridge.spellCheckingChanged() } }
-    @Published var modernOrthography: Bool { didSet { set("ModernOrthography", &vUseModernOrthography, modernOrthography) } }
-    @Published var freeMark: Bool { didSet { set("FreeMark", &vFreeMark, freeMark) } }
-    @Published var quickTelex: Bool { didSet { set("QuickTelex", &vQuickTelex, quickTelex) } }
-    @Published var restoreIfWrongSpelling: Bool { didSet { set("RestoreIfInvalidWord", &vRestoreIfWrongSpelling, restoreIfWrongSpelling) } }
-    @Published var fixRecommendBrowser: Bool { didSet { set("FixRecommendBrowser", &vFixRecommendBrowser, fixRecommendBrowser) } }
-    @Published var fixChromiumBrowser: Bool { didSet { set("vFixChromiumBrowser", &vFixChromiumBrowser, fixChromiumBrowser) } }
-    @Published var upperCaseFirstChar: Bool { didSet { set("UpperCaseFirstChar", &vUpperCaseFirstChar, upperCaseFirstChar) } }
-    @Published var tempOffSpelling: Bool { didSet { set("vTempOffSpelling", &vTempOffSpelling, tempOffSpelling) } }
-    @Published var allowZFWJ: Bool { didSet { set("vAllowConsonantZFWJ", &vAllowConsonantZFWJ, allowZFWJ) } }
-    @Published var quickStartConsonant: Bool { didSet { set("vQuickStartConsonant", &vQuickStartConsonant, quickStartConsonant) } }
-    @Published var quickEndConsonant: Bool { didSet { set("vQuickEndConsonant", &vQuickEndConsonant, quickEndConsonant) } }
-    @Published var tempOffByCommand: Bool { didSet { set("vTempOffOpenKey", &vTempOffOpenKey, tempOffByCommand) } }
-    @Published var otherLanguage: Bool { didSet { set("vOtherLanguage", &vOtherLanguage, otherLanguage) } }
-    @Published var useJISLanguageKeys: Bool { didSet { set("vUseJISLanguageKeys", &vUseJISLanguageKeys, useJISLanguageKeys) } }
-    @Published var fixSpotlight: Bool { didSet { set("vFixSpotlight", &vFixSpotlight, fixSpotlight) } }
-    @Published var useAXReplacement: Bool { didSet { set("vUseAXReplacement", &vUseAXReplacement, useAXReplacement) } }
-    @Published var axIncludeApps: [String] {
+    @Published var autoSwitchByTyping: Bool {
         didSet {
-            defaults.set(axIncludeApps, forKey: "axIncludeApps")
-            VKBridge.activeAppChanged()
+            guard !suppressCallbacks else { return }
+            defaults.set(autoSwitchByTyping ? 1 : 0, forKey: "AutoSwitchByTyping")
+            VKBridge.reloadAutoSwitchSettings()
+            frontAppAutoSwitch = VKBridge.autoSwitchEnabledForFrontApp()
         }
     }
 
+    @Published var pauseAutoAfterManual: Bool {
+        didSet {
+            guard !suppressCallbacks else { return }
+            vPauseAutoAfterManual = pauseAutoAfterManual ? 1 : 0
+            defaults.set(pauseAutoAfterManual ? 1 : 0, forKey: "PauseAutoAfterManual")
+            VKBridge.reloadAutoSwitchSettings()
+        }
+    }
+
+    @Published var useSmartSwitchKey: Bool {
+        didSet { set("UseSmartSwitchKey", &vUseSmartSwitchKey, useSmartSwitchKey) }
+    }
+
+    @Published private(set) var frontAppAutoSwitch: Bool = true
+
+    func setFrontAppAutoSwitch(_ enabled: Bool) {
+        VKBridge.setAutoSwitchForFrontApp(enabled)
+        frontAppAutoSwitch = VKBridge.autoSwitchEnabledForFrontApp()
+    }
+
+    // MARK: Spelling & JIS options
+
+    @Published var modernOrthography: Bool {
+        didSet { set("ModernOrthography", &vUseModernOrthography, modernOrthography) }
+    }
+    @Published var checkSpelling: Bool {
+        didSet { set("Spelling", &vCheckSpelling, checkSpelling); VKBridge.spellCheckingChanged() }
+    }
+    @Published var restoreIfWrongSpelling: Bool {
+        didSet { set("RestoreIfInvalidWord", &vRestoreIfWrongSpelling, restoreIfWrongSpelling) }
+    }
+    @Published var teencode: Bool {
+        didSet { set("Teencode", &vTeencode, teencode) }
+    }
+    @Published var useJISLanguageKeys: Bool {
+        didSet { set("vUseJISLanguageKeys", &vUseJISLanguageKeys, useJISLanguageKeys) }
+    }
+
+    // MARK: System & compatibility options
+
+    @Published var fixRecommendBrowser: Bool {
+        didSet { set("FixRecommendBrowser", &vFixRecommendBrowser, fixRecommendBrowser) }
+    }
+    @Published var fixSpotlight: Bool {
+        didSet {
+            set("vFixSpotlight", &vFixSpotlight, fixSpotlight)
+            set("vUseAXReplacement", &vUseAXReplacement, fixSpotlight)
+        }
+    }
+    @Published var otherLanguage: Bool {
+        didSet { set("vOtherLanguage", &vOtherLanguage, otherLanguage) }
+    }
+    @Published var performLayoutCompat: Bool {
+        didSet { set("vPerformLayoutCompat", &vPerformLayoutCompat, performLayoutCompat) }
+    }
+
     /// Apps where VKey is fully bypassed ("loại trừ"): the engine passes every
-    /// keystroke through untouched. Distinct from smart-switch (soft, per-app
-    /// remembered mode) — this is a hard, deterministic off.
+    /// keystroke through untouched.
     @Published var excludedApps: [String] {
         didSet {
             defaults.set(excludedApps, forKey: "axExcludeApps")
@@ -126,24 +156,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// The frontmost non-VKey app right now — drives the menu-bar "exclude this
-    /// app" item and the icon's excluded state. Transient (not persisted).
+    /// The frontmost non-VKey app right now — drives the menu-bar items and
+    /// the icon's excluded state. Transient (not persisted).
     @Published private(set) var frontAppBundleID: String?
     @Published private(set) var frontAppName: String?
     @Published private(set) var currentAppExcluded: Bool = false
-
-    // MARK: Macro options
-
-    @Published var useMacro: Bool { didSet { set("UseMacro", &vUseMacro, useMacro) } }
-    @Published var useMacroInEnglishMode: Bool { didSet { set("UseMacroInEnglishMode", &vUseMacroInEnglishMode, useMacroInEnglishMode) } }
-    @Published var autoCapsMacro: Bool { didSet { set("vAutoCapsMacro", &vAutoCapsMacro, autoCapsMacro) } }
-
-    // MARK: System options
-
-    @Published var useSmartSwitchKey: Bool { didSet { set("UseSmartSwitchKey", &vUseSmartSwitchKey, useSmartSwitchKey) } }
-    @Published var rememberCode: Bool { didSet { set("vRememberCode", &vRememberCode, rememberCode) } }
-    @Published var sendKeyStepByStep: Bool { didSet { set("SendKeyStepByStep", &vSendKeyStepByStep, sendKeyStepByStep) } }
-    @Published var performLayoutCompat: Bool { didSet { set("vPerformLayoutCompat", &vPerformLayoutCompat, performLayoutCompat) } }
 
     @Published var grayIcon: Bool {
         didSet { if !suppressCallbacks { defaults.set(grayIcon, forKey: "GrayIcon") } }
@@ -179,23 +196,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    // MARK: Convert tool (backed by VKBridge)
-
-    @Published var convertFromCode: Int { didSet { if !suppressCallbacks { VKBridge.convertFromCode = Int32(convertFromCode) } } }
-    @Published var convertToCode: Int { didSet { if !suppressCallbacks { VKBridge.convertToCode = Int32(convertToCode) } } }
-    @Published var convertAlert: Bool { didSet { if !suppressCallbacks { VKBridge.convertAlertWhenCompleted = convertAlert } } }
-    @Published var convertRemoveMark: Bool { didSet { if !suppressCallbacks { VKBridge.convertRemoveMark = convertRemoveMark } } }
-    @Published var convertCaseMode: Int { // 0 none, 1 ALL CAPS, 2 all lower, 3 Cap first letter, 4 Cap Each Word
-        didSet {
-            guard !suppressCallbacks else { return }
-            VKBridge.convertToAllCaps = convertCaseMode == 1
-            VKBridge.convertToAllNonCaps = convertCaseMode == 2
-            VKBridge.convertToCapsFirstLetter = convertCaseMode == 3
-            VKBridge.convertToCapsEachWord = convertCaseMode == 4
-        }
-    }
-    @Published var convertHotKey: Int32 { didSet { if !suppressCallbacks { VKBridge.convertHotKey = convertHotKey } } }
-
     // MARK: Init
 
     private init() {
@@ -205,48 +205,44 @@ final class AppState: ObservableObject {
         hardwareKeyboardIsJIS = VKBridge.lastHardwareKeyboardIsJIS()
         inputSourceIsLatin = VKBridge.inputSourceIsLatin()
         isVietnamese = defaults.integer(forKey: "InputMethod") == 1
-        inputType = defaults.integer(forKey: "InputType")
-        codeTable = defaults.integer(forKey: "CodeTable")
+
+        if defaults.object(forKey: "TelexStyle") != nil {
+            telexStyle = min(max(defaults.integer(forKey: "TelexStyle"), 0), 2)
+        } else if defaults.object(forKey: "InputType") != nil {
+            let legacy = defaults.integer(forKey: "InputType")
+            let migrated = (legacy == 2) ? 1 : (legacy == 3 ? 2 : 0)
+            defaults.set(migrated, forKey: "TelexStyle")
+            telexStyle = migrated
+        } else {
+            telexStyle = 0
+        }
+
         var status = Int32(truncatingIfNeeded: defaults.integer(forKey: "SwitchKeyStatus"))
         if status == 0 { status = Int32(VKEY_DEFAULT_SWITCH_STATUS) }
         switchKeyStatus = status
 
-        checkSpelling = defaults.integer(forKey: "Spelling") != 0
+        autoSwitchByTyping = defaults.integer(forKey: "AutoSwitchByTyping") != 0
+        pauseAutoAfterManual = defaults.integer(forKey: "PauseAutoAfterManual") != 0
+        useSmartSwitchKey = defaults.integer(forKey: "UseSmartSwitchKey") != 0
+
         modernOrthography = defaults.integer(forKey: "ModernOrthography") != 0
-        freeMark = defaults.integer(forKey: "FreeMark") != 0
-        quickTelex = defaults.integer(forKey: "QuickTelex") != 0
+        checkSpelling = defaults.integer(forKey: "Spelling") != 0
         restoreIfWrongSpelling = defaults.integer(forKey: "RestoreIfInvalidWord") != 0
-        fixRecommendBrowser = defaults.integer(forKey: "FixRecommendBrowser") != 0
-        fixChromiumBrowser = defaults.integer(forKey: "vFixChromiumBrowser") != 0
-        upperCaseFirstChar = defaults.integer(forKey: "UpperCaseFirstChar") != 0
-        tempOffSpelling = defaults.integer(forKey: "vTempOffSpelling") != 0
-        allowZFWJ = defaults.integer(forKey: "vAllowConsonantZFWJ") != 0
-        quickStartConsonant = defaults.integer(forKey: "vQuickStartConsonant") != 0
-        quickEndConsonant = defaults.integer(forKey: "vQuickEndConsonant") != 0
-        tempOffByCommand = defaults.integer(forKey: "vTempOffOpenKey") != 0
-        otherLanguage = defaults.integer(forKey: "vOtherLanguage") != 0
+        teencode = defaults.integer(forKey: "Teencode") != 0
         useJISLanguageKeys = defaults.integer(forKey: "vUseJISLanguageKeys") != 0
+
+        fixRecommendBrowser = defaults.integer(forKey: "FixRecommendBrowser") != 0
         fixSpotlight = defaults.integer(forKey: "vFixSpotlight") != 0
-        useAXReplacement = defaults.integer(forKey: "vUseAXReplacement") != 0
-        axIncludeApps = defaults.stringArray(forKey: "axIncludeApps") ?? []
+        otherLanguage = defaults.integer(forKey: "vOtherLanguage") != 0
+        performLayoutCompat = defaults.integer(forKey: "vPerformLayoutCompat") != 0
         excludedApps = defaults.stringArray(forKey: "axExcludeApps") ?? []
 
-        useMacro = defaults.integer(forKey: "UseMacro") != 0
-        useMacroInEnglishMode = defaults.integer(forKey: "UseMacroInEnglishMode") != 0
-        autoCapsMacro = defaults.integer(forKey: "vAutoCapsMacro") != 0
-
-        useSmartSwitchKey = defaults.integer(forKey: "UseSmartSwitchKey") != 0
-        rememberCode = defaults.integer(forKey: "vRememberCode") != 0
-        sendKeyStepByStep = defaults.integer(forKey: "SendKeyStepByStep") != 0
-        performLayoutCompat = defaults.integer(forKey: "vPerformLayoutCompat") != 0
         grayIcon = defaults.integer(forKey: "GrayIcon") != 0
         showIconOnDock = defaults.integer(forKey: "vShowIconOnDock") != 0
         showUIOnStartup = defaults.integer(forKey: "ShowUIOnStartup") != 0
         runOnStartup = SMAppService.mainApp.status == .enabled
 
         // Default ON: register as a login item on the very first launch only.
-        // The flag ensures we never force it back on if the user later opts out.
-        // (didSet observers don't fire inside init, so register explicitly.)
         if !defaults.bool(forKey: "vkLoginItemInitialized") {
             defaults.set(true, forKey: "vkLoginItemInitialized")
             if SMAppService.mainApp.status != .enabled {
@@ -259,18 +255,7 @@ final class AppState: ObservableObject {
             runOnStartup = SMAppService.mainApp.status == .enabled
         }
 
-        convertFromCode = defaults.integer(forKey: "convertToolFromCode")
-        convertToCode = defaults.integer(forKey: "convertToolToCode")
-        convertAlert = defaults.bool(forKey: "convertToolAlertWhenCompleted")
-        convertRemoveMark = defaults.bool(forKey: "convertToolRemoveMark")
-        if defaults.bool(forKey: "convertToolToAllCaps") { convertCaseMode = 1 }
-        else if defaults.bool(forKey: "convertToolToAllNonCaps") { convertCaseMode = 2 }
-        else if defaults.bool(forKey: "convertToolToCapsFirstLetter") { convertCaseMode = 3 }
-        else if defaults.bool(forKey: "convertToolToCapsEachWord") { convertCaseMode = 4 }
-        else { convertCaseMode = 0 }
-        var hotkey = Int32(truncatingIfNeeded: defaults.integer(forKey: "convertToolHotKey"))
-        if hotkey == 0 { hotkey = Int32(bitPattern: UInt32(VKEY_EMPTY_HOTKEY)) }
-        convertHotKey = hotkey
+        frontAppAutoSwitch = VKBridge.autoSwitchEnabledForFrontApp()
 
         NotificationCenter.default.addObserver(forName: .VKStateDidChange,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -286,21 +271,21 @@ final class AppState: ObservableObject {
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.inputSourceIsLatin = VKBridge.inputSourceIsLatin() }
         }
-        MacroCloudSync.shared.start()
     }
 
-    /// Defaults for a fresh install — mirrors OpenKey's loadDefaultConfig.
+    /// Defaults for a fresh install.
     static func registerDefaultSettings() {
         UserDefaults.standard.register(defaults: [
             "InputMethod": 1,
-            "InputType": 0,
-            "CodeTable": 0,
+            "TelexStyle": 0,
             "Spelling": 1,
-            "ModernOrthography": 0,
-            "FixRecommendBrowser": 1,
-            "UseMacro": 1,
+            "ModernOrthography": 1,
+            "RestoreIfInvalidWord": 1,
+            "Teencode": 1,
+            "AutoSwitchByTyping": 1,
+            "PauseAutoAfterManual": 1,
             "UseSmartSwitchKey": 1,
-            "vRememberCode": 1,
+            "FixRecommendBrowser": 1,
             "vOtherLanguage": 1,
             "vUseJISLanguageKeys": isJISKeyboard ? 1 : 0,
             "vKeyboardMode": 0,
@@ -308,20 +293,15 @@ final class AppState: ObservableObject {
             "SwitchKeyStatus": Int(VKEY_DEFAULT_SWITCH_STATUS),
             "vFixSpotlight": 1,
             "vUseAXReplacement": 1,
-            "axIncludeApps": [],
-            // macroCloudSyncEnabled intentionally NOT registered here: iCloud sync is
-            // strictly opt-in (see CloudSyncManager.isEnabled / MacroPage) — it must not
-            // start without explicit user consent, so its default stays false.
-            "convertToolAlertWhenCompleted": true,
         ])
     }
 
-    /// Engine changed state behind our back (hotkey switch, smart switch, …).
+    /// Engine changed state behind our back (hotkey switch, smart switch, auto switch…).
     private func reloadFromEngine() {
         suppressCallbacks = true
         if isVietnamese != (vLanguage == 1) { isVietnamese = vLanguage == 1 }
-        if inputType != Int(vInputType) { inputType = Int(vInputType) }
-        if codeTable != Int(vCodeTable) { codeTable = Int(vCodeTable) }
+        if telexStyle != Int(vTelexStyle) { telexStyle = Int(vTelexStyle) }
+        frontAppAutoSwitch = VKBridge.autoSwitchEnabledForFrontApp()
         suppressCallbacks = false
     }
 
@@ -333,83 +313,78 @@ final class AppState: ObservableObject {
 
     /// Reset everything to factory defaults.
     func resetToDefaults() {
-        let keys = ["InputMethod", "InputType", "CodeTable", "Spelling", "ModernOrthography",
-                    "FreeMark", "QuickTelex", "RestoreIfInvalidWord", "FixRecommendBrowser",
-                    "vFixChromiumBrowser", "UpperCaseFirstChar", "vTempOffSpelling",
-                    "vAllowConsonantZFWJ", "vQuickStartConsonant", "vQuickEndConsonant",
-                    "vKeyboardMode", "vTempOffOpenKey", "vOtherLanguage", "vUseJISLanguageKeys", "vFixSpotlight", "vUseAXReplacement", "axIncludeApps", "axExcludeApps", "UseMacro", "UseMacroInEnglishMode",
-                    "vAutoCapsMacro", "UseSmartSwitchKey", "vRememberCode", "SendKeyStepByStep",
-                    "vPerformLayoutCompat", "GrayIcon", "vShowIconOnDock", "ShowUIOnStartup",
-                    "SwitchKeyStatus"]
+        let keys = [
+            "InputMethod", "TelexStyle", "InputType", "CodeTable",
+            "Spelling", "ModernOrthography", "RestoreIfInvalidWord", "Teencode",
+            "AutoSwitchByTyping", "PauseAutoAfterManual", "AutoSwitchPerApp", "UseSmartSwitchKey",
+            "FixRecommendBrowser", "vFixSpotlight", "vUseAXReplacement",
+            "vOtherLanguage", "vUseJISLanguageKeys", "vKeyboardMode", "vPerformLayoutCompat",
+            "axExcludeApps", "axIncludeApps",
+            "GrayIcon", "vShowIconOnDock", "ShowUIOnStartup", "SwitchKeyStatus",
+        ]
         keys.forEach { defaults.removeObject(forKey: $0) }
 
         suppressCallbacks = true
         keyboardMode = 0
         isVietnamese = true
-        inputType = 0
-        codeTable = 0
+        telexStyle = 0
         switchKeyStatus = Int32(VKEY_DEFAULT_SWITCH_STATUS)
-        checkSpelling = true
-        modernOrthography = false
-        freeMark = false
-        quickTelex = false
-        restoreIfWrongSpelling = false
-        fixRecommendBrowser = true
-        fixChromiumBrowser = false
-        upperCaseFirstChar = false
-        tempOffSpelling = false
-        allowZFWJ = false
-        quickStartConsonant = false
-        quickEndConsonant = false
-        tempOffByCommand = false
-        otherLanguage = true
-        useJISLanguageKeys = AppState.isJISKeyboard
-        fixSpotlight = true
-        useAXReplacement = true
-        axIncludeApps = []
-        excludedApps = []
-        useMacro = true
-        useMacroInEnglishMode = false
-        autoCapsMacro = false
+        autoSwitchByTyping = true
+        pauseAutoAfterManual = true
         useSmartSwitchKey = true
-        rememberCode = true
-        sendKeyStepByStep = false
+        modernOrthography = true
+        checkSpelling = true
+        restoreIfWrongSpelling = true
+        teencode = true
+        useJISLanguageKeys = AppState.isJISKeyboard
+        fixRecommendBrowser = true
+        fixSpotlight = true
+        otherLanguage = true
         performLayoutCompat = false
+        excludedApps = []
         grayIcon = true
         showIconOnDock = false
         showUIOnStartup = false
         suppressCallbacks = false
 
-        // push everything into the engine globals in one go
-        vLanguage = 1; vInputType = 0; vCodeTable = 0
+        vLanguage = 1
+        vTelexStyle = 0
         vSwitchKeyStatus = Int32(VKEY_DEFAULT_SWITCH_STATUS)
-        vCheckSpelling = 1; vUseModernOrthography = 0; vFreeMark = 0; vQuickTelex = 0
-        vRestoreIfWrongSpelling = 0; vFixRecommendBrowser = 1; vFixChromiumBrowser = 0
-        vUpperCaseFirstChar = 0; vTempOffSpelling = 0; vAllowConsonantZFWJ = 0
-        vQuickStartConsonant = 0; vQuickEndConsonant = 0; vTempOffOpenKey = 0
-        vOtherLanguage = 1; vFixSpotlight = 1; vUseAXReplacement = 1; vUseMacro = 1; vUseMacroInEnglishMode = 0; vAutoCapsMacro = 0
+        vCheckSpelling = 1
+        vUseModernOrthography = 1
+        vRestoreIfWrongSpelling = 1
+        vTeencode = 1
+        vAutoSwitchByTyping = 1
+        vPauseAutoAfterManual = 1
+        vUseSmartSwitchKey = 1
+        vFixRecommendBrowser = 1
+        vFixSpotlight = 1
+        vUseAXReplacement = 1
+        vOtherLanguage = 1
         vUseJISLanguageKeys = useJISLanguageKeys ? 1 : 0
-        vUseSmartSwitchKey = 1; vRememberCode = 1; vSendKeyStepByStep = 0; vPerformLayoutCompat = 0
+        vPerformLayoutCompat = 0
         defaults.set(0, forKey: "vKeyboardMode")
+
+        VKBridge.reloadExcludedApps()
+        VKBridge.reloadAutoSwitchSettings()
         VKBridge.setKeyboardMode(0)
         VKBridge.spellCheckingChanged()
+        frontAppAutoSwitch = VKBridge.autoSwitchEnabledForFrontApp()
+        recomputeCurrentAppExcluded()
         NSApp.setActivationPolicy(.accessory)
     }
 
     // MARK: App exclusion ("loại trừ")
 
-    /// Whether `bundleID` is bypassed — exact match or bundle-id prefix, mirroring
-    /// the engine's AXAppIsExcluded so the icon/menu reflect real behaviour.
     func isExcluded(_ bundleID: String) -> Bool {
         excludedApps.contains { bundleID == $0 || bundleID.hasPrefix($0) }
     }
 
-    /// Called from the workspace observer when the frontmost (non-VKey) app
-    /// changes — updates the menu label target and the icon's excluded state.
     func updateFrontApp(bundleID: String?, name: String?) {
         frontAppBundleID = bundleID
         frontAppName = name
         recomputeCurrentAppExcluded()
+        frontAppAutoSwitch = VKBridge.autoSwitchEnabledForFrontApp()
     }
 
     private func recomputeCurrentAppExcluded() {
@@ -417,7 +392,6 @@ final class AppState: ObservableObject {
         if currentAppExcluded != excluded { currentAppExcluded = excluded }
     }
 
-    /// Toggle exclusion for a specific app (menu-bar "Tắt VKey cho …").
     func toggleExcluded(bundleID: String) {
         if excludedApps.contains(bundleID) {
             excludedApps.removeAll { $0 == bundleID }

@@ -1,26 +1,15 @@
 # VKey — Bộ gõ tiếng Việt cho macOS
 
-**VKey** hỗ trợ gõ Telex / VNI, chạy tốt trên bàn phím JIS cùng bộ gõ tiếng Nhật
-của macOS. Giao diện SwiftUI tối ưu cho macOS 26, yêu cầu tối thiểu macOS 14.
+**VKey** là bộ gõ tiếng Việt cho macOS kết hợp engine **Tự chuyển Anh/Việt** từ [Vikey](https://github.com/tonyminibot/Vikey) với hỗ trợ bàn phím **JIS** và bộ gõ tiếng Nhật của macOS. Giao diện SwiftUI gọn nhẹ, hỗ trợ macOS 14+.
 
 ## Tính năng
 
-- Gõ Telex / VNI, 5 bảng mã, tuỳ chọn chính tả và chuyển mã nhanh.
-- Gõ đúng ký tự trên bàn phím JIS, kể cả khi bật tương thích bố cục.
-- Chọn bàn phím Tự động / JIS (Nhật) / Tiếng Anh (US) ở trang Bộ gõ và menu thanh menu; cảnh báo khi chế độ không khớp
-  bàn phím đang gõ.
-- かな sang tiếng Nhật; 英数 về Latin / đổi Việt ⇄ Anh theo tuỳ chọn.
-  Hai phím luôn kết thúc từ đang gõ.
-- Phím tắt tuỳ chỉnh, cảnh báo khi trùng phím tắt đang bật của macOS.
-- Gõ tắt, đồng bộ qua iCloud Drive, lịch sử clipboard có hỗ trợ ảnh.
-- Loại trừ ứng dụng, nhớ chế độ gõ và bảng mã theo từng ứng dụng.
-- Cửa sổ cài đặt SwiftUI với sidebar, hỗ trợ Dark Mode; icon VI/EN tự đổi màu
-  theo menu bar sáng/tối.
-- Cập nhật trong ứng dụng bằng Sparkle: tự kiểm tra, tải bản mới, xác thực chữ ký,
-  cài đặt và mở lại VKey; tuỳ chọn tự tải/cài khi thoát.
-- Khởi động cùng macOS qua SMAppService.
-- Event tap tự hồi phục khi bị hệ thống tắt; tự phát hiện quyền Trợ năng được cấp
-  mà không cần khởi động lại ứng dụng.
+- **Tự chuyển Anh/Việt khi gõ:** nhận diện từ tiếng Anh trong chế độ tiếng Việt (hoặc từ tiếng Việt khi gõ Telex ở chế độ tiếng Anh) theo ngữ cảnh, tránh chạm vào từ lập trình (`var`, `const`, `git push`, `my_var`…).
+- **Hoàn tác nhanh & tạm dừng thông minh:** nhấn `⌫` lần 1 để xoá dấu cách, lần 2 để hoàn tác từ vừa tự sửa; tự tạm dừng 5 giây sau khi chuyển chế độ bằng tay; nhấn `Enter` giữ nguyên chữ trên màn hình.
+- **Kiểu gõ Telex & chính tả:** hỗ trợ Telex, Telex đơn giản 1, Telex đơn giản 2; đặt dấu kiểu mới / cũ (`hoà`/`hòa`); tuỳ chọn chính tả teencode (`zui zẻ`, `gòy`, `thík`…).
+- **Bàn phím JIS & tiếng Nhật:** gõ đúng ký tự và dấu câu trên layout JIS; chọn bàn phím Tự động / JIS (Nhật) / Tiếng Anh (US) ở trang Bộ gõ và menu thanh menu; `かな` sang tiếng Nhật, `英数` về Latin / đổi Việt ⇄ Anh (luôn kết thúc từ đang gõ).
+- **Phím tắt & tương thích:** phím tắt tuỳ chỉnh kèm cảnh báo trùng phím tắt đang bật của macOS; nhớ ngôn ngữ theo ứng dụng, bật/tắt tự chuyển theo từng ứng dụng, loại trừ ứng dụng; hỗ trợ Trợ năng cho Spotlight, Raycast, Alfred; icon VI / EN / あ tự đổi màu theo thanh menu.
+- **Cập nhật & hệ thống:** cập nhật trong ứng dụng bằng Sparkle; khởi động cùng macOS qua `SMAppService`; event tap tự hồi phục khi bị hệ thống tắt.
 
 ## Cấu trúc
 
@@ -29,13 +18,13 @@ VKey/
 ├── project.yml              # đặc tả XcodeGen
 ├── scripts/make_icon.swift  # sinh app icon bằng CoreGraphics
 └── Sources/
-    ├── Engine/              # engine C++
+    ├── Engine/              # engine C++ (tự chuyển Anh/Việt & Telex từ Vikey)
     ├── Platform/            # glue ObjC++: event tap, bridge engine ↔ Swift
     │   ├── VKGlobals.h      # khai báo biến cấu hình cho Swift
-    │   ├── VKBridge.h/.mm   # facade: tap lifecycle, macro, chuyển mã
-    │   ├── VKKeyLayout.h/.cpp # ánh xạ bàn phím JIS
-    │   └── VKEngineHook.mm  # CGEventTap callback + key synthesis
-    ├── App/                 # SwiftUI: VKeyApp, Settings, AppState
+    │   ├── VKBridge.h/.mm   # facade: tap lifecycle, cấu hình engine ↔ UI
+    │   ├── VKKeyLayout.h/.cpp # ánh xạ bàn phím JIS (hàm thuần)
+    │   └── VKEngineHook.mm  # CGEventTap callback + key synthesis + auto-switch
+    ├── App/                 # SwiftUI: VKeyApp, SettingsRootView (4 thẻ), AppState
     └── Support/             # Info.plist, VKey.entitlements, VKey-Bridging-Header.h, assets
 ```
 
@@ -86,5 +75,6 @@ kiểm thử và phát hành.
 
 ## Nguồn gốc & giấy phép
 
-VKey là bản sửa đổi dựa trên engine [OpenKey](https://github.com/tuyenvm/OpenKey) (© Tuyen Mai), phát hành theo
+VKey là bản sửa đổi dựa trên engine [OpenKey](https://github.com/tuyenvm/OpenKey) (© Tuyen Mai) và
+[Vikey](https://github.com/tonyminibot/Vikey) (© Đinh Quang Trung), phát hành theo
 [GPL-3.0](LICENSE); ghi công đầy đủ tại [NOTICE.md](NOTICE.md).

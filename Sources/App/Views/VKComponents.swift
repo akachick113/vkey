@@ -149,7 +149,7 @@ struct VKPageContent<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) { content }
-                .padding(.horizontal, 32).padding(.bottom, 28)
+                .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 24)
         }
         .foregroundStyle(VKTheme.textPrimary)
         .tint(VKTheme.accent)
