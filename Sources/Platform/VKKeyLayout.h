@@ -29,3 +29,10 @@ enum VKKeyboardMode { VKKeyboardModeAuto = 0, VKKeyboardModeJIS = 1, VKKeyboardM
 bool VKTreatAsJIS(int keyboardMode, bool hardwareIsJIS);
 VKLanguageKeyAction VKLanguageKeyActionForMode(int keyboardMode, Uint16 physicalKeycode, bool optionEnabled,
                                               bool appExcluded, bool hasCommandControlOption, bool inputSourceIsLatin);
+
+enum VKViAutoSwitchAction {
+    VKViAutoSwitchKeepVietnamese = 0, // Word-break restore: giữ nguyên chế độ Tiếng Việt.
+    VKViAutoSwitchBypassSingleWord,   // Doubled tone giữa từ: chỉ bỏ qua Telex hết từ hiện tại, giữ Tiếng Việt.
+};
+VKViAutoSwitchAction VKViAutoSwitchActionFor(bool atWordBreak);
+bool VKShouldPersistSmartSwitch(bool isManualSwitch);

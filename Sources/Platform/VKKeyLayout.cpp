@@ -80,3 +80,11 @@ VKLanguageKeyAction VKLanguageKeyActionForMode(int keyboardMode, Uint16 physical
     return VKLanguageKeyActionFor(physicalKeycode, optionEnabled, appExcluded,
                                   hasCommandControlOption, inputSourceIsLatin);
 }
+
+VKViAutoSwitchAction VKViAutoSwitchActionFor(bool atWordBreak) {
+    return atWordBreak ? VKViAutoSwitchKeepVietnamese : VKViAutoSwitchBypassSingleWord;
+}
+
+bool VKShouldPersistSmartSwitch(bool isManualSwitch) {
+    return isManualSwitch;
+}

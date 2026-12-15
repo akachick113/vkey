@@ -42,6 +42,9 @@ private:
     int enCount_ = 0;
     bool enValid_ = true;
     bool enAfterDouble_ = false;
+    bool viBypassWord_ = false;
+    Uint32 viPrevRestoredKeys_[MAX_BUFF]{};
+    int viPrevRestoredCount_ = 0;
 
     Uint32 enPrevKeys_[2][MAX_BUFF]{};
     int enPrevCounts_[2]{};

@@ -378,7 +378,11 @@ static void case73_typingByKeyboardMode() {
 
 static void case80_autoSwitchViToEn() {
     expect(type(ansiKeys("this makes sense ")), u"this makes sense ");
-    expectCode(vLanguage, 0);
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("this makes sense dduowjc roofi")), u"this makes sense được rồi");
+    expectCode(vLanguage, 1);
 }
 
 static void case81_autoSwitchEnToVi() {
@@ -393,8 +397,13 @@ static void case81_autoSwitchEnToVi() {
 }
 
 static void case82_autoSwitchProgrammingWords() {
-    expect(type(ansiKeys("var const git push my_var ")), u"var const git push my_var ");
+    vLanguage = 0;
+    expect(type(ansiKeys("var const git push my_var obj.dir ")), u"var const git push my_var obj.dir ");
     expectCode(vLanguage, 0);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("fix bug owr app nayf ")), u"fix bug ở app này ");
+    expectCode(vLanguage, 1);
 }
 
 static void case83_autoSwitchBackspaceTwoStepUndo() {
@@ -405,7 +414,13 @@ static void case83_autoSwitchBackspaceTwoStepUndo() {
 
     // D32 + D61: second Backspace undoes the fix and keeps typed keys active for continued typing.
     engine_test::resetConfiguration();
-    expect(type(ansiKeys("booj source vaay \b\bj ")), u"bộ source vậy ");
+    vLanguage = 0;
+    expect(type(ansiKeys("source vaay \b\bj ")), u"source vậy ");
+    expectCode(vLanguage, 1);
+
+    // D61 in Vietnamese mode: restoring an English word keeps vLanguage == 1 and ⌫⌫ undoes back to Vietnamese.
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("docs \b\b")), u"dóc");
     expectCode(vLanguage, 1);
 }
 
@@ -420,16 +435,28 @@ static void case84_autoSwitchEnterSendsOnScreen() {
 
     engine_test::resetConfiguration();
     expect(type(ansiKeys("push ")), u"push ");
-    expectCode(vLanguage, 0);
+    expectCode(vLanguage, 1);
 }
 
 static void case85_autoSwitchDoubledKeyMixx() {
     expect(type(ansiKeys("let's mixx ")), u"let's mix ");
-    expectCode(vLanguage, 0);
+    expectCode(vLanguage, 1);
 
     engine_test::resetConfiguration();
     expect(type(ansiKeys("verr")), u"ver");
-    expectCode(vLanguage, 0);
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("verr dduowjc ")), u"ver được ");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("tomorrow ddi anw")), u"tomorrow đi ăn");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("bijj dduowjc ")), u"bij được ");
+    expectCode(vLanguage, 1);
 }
 
 static void case86_teencodeSpelling() {
@@ -440,7 +467,7 @@ static void case86_teencodeSpelling() {
     engine_test::resetConfiguration();
     vTeencode = 1;
     expect(type(ansiKeys("zero ")), u"zero ");
-    expectCode(vLanguage, 0);
+    expectCode(vLanguage, 1);
 
     engine_test::resetConfiguration();
     vTeencode = 0;
@@ -479,10 +506,10 @@ static void case88_engineEdgeFixes() {
     nav.insert(nav.end(), suffix.begin(), suffix.end());
     expect(type(nav), u"thì");
 
-    // D58: "docs" in Vietnamese mode -> English
+    // D58: "docs" in Vietnamese mode restores word without flipping out of Vietnamese
     engine_test::resetConfiguration();
     expect(type(ansiKeys("docs ")), u"docs ");
-    expectCode(vLanguage, 0);
+    expectCode(vLanguage, 1);
 
     // D60: "resets" in English mode stays English
     engine_test::resetConfiguration();
@@ -497,16 +524,16 @@ static void case88_engineEdgeFixes() {
 }
 
 static void case89_jisAutoSwitchPunctuation() {
-    expect(typeJIS(jisKeys(u"\"trang web\" ")), u"\"trang web\" ");
-    expectCode(vLanguage, 0);
+    expect(typeJIS(jisKeys(u"\"trang web\" dduowjc")), u"\"trang web\" được");
+    expectCode(vLanguage, 1);
 
     engine_test::resetConfiguration();
-    expect(typeJIS(jisKeys(u"doesn't ")), u"doesn't ");
-    expectCode(vLanguage, 0);
+    expect(typeJIS(jisKeys(u"doesn't sau")), u"doesn't sau");
+    expectCode(vLanguage, 1);
 
     engine_test::resetConfiguration();
-    expect(typeJIS(jisKeys(u"(this create ")), u"(this create ");
-    expectCode(vLanguage, 0);
+    expect(typeJIS(jisKeys(u"(this create ddaay")), u"(this create đây");
+    expectCode(vLanguage, 1);
 
     engine_test::resetConfiguration();
     expect(typeJIS(jisKeys(u"tooi:as")), u"tôi:á");
@@ -539,6 +566,36 @@ static void case91_jisSimpleTelexBrackets() {
         vTelexStyle = style;
         expect(typeJIS(jisKeys(u"tooi]as")), u"tôi]á");
     }
+}
+
+static void case92_viChatStaysVietnameseAfterEnglishWords() {
+    expect(type(ansiKeys("anh check file docs nayf xem dduowjc khoong\n")),
+           u"anh check file docs này xem được không\n");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("minhf ddang fix bug cho app, tomorrow test laij nha\n")),
+           u"mình đang fix bug cho app, tomorrow test lại nha\n");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("his his his ")), u"hí hí hí ");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("yes yes ")), u"yes yes ");
+    expectCode(vLanguage, 1);
+
+    engine_test::resetConfiguration();
+    expect(type(ansiKeys("his laf his ")), u"his là his ");
+    expectCode(vLanguage, 1);
+}
+
+static void case93_pureViAutoSwitchAndSmartSwitchPolicy() {
+    expectCode(VKViAutoSwitchActionFor(true), VKViAutoSwitchKeepVietnamese);
+    expectCode(VKViAutoSwitchActionFor(false), VKViAutoSwitchBypassSingleWord);
+    expectCode(VKShouldPersistSmartSwitch(true), true);
+    expectCode(VKShouldPersistSmartSwitch(false), false);
 }
 
 int main() {
@@ -605,6 +662,8 @@ int main() {
         TEST(case89_jisAutoSwitchPunctuation),
         TEST(case90_jisAutoSwitchWithEisuPause),
         TEST(case91_jisSimpleTelexBrackets),
+        TEST(case92_viChatStaysVietnameseAfterEnglishWords),
+        TEST(case93_pureViAutoSwitchAndSmartSwitchPolicy),
     };
 #undef TEST
     int passed = 0;
