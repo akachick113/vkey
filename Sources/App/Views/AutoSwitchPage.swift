@@ -15,7 +15,7 @@ struct AutoSwitchPage: View {
             VKSectionLabel("TỰ CHUYỂN KHI GÕ")
             VKCard {
                 VKRow(title: "Tự chuyển Anh/Việt",
-                      subtitle: "Tự sửa từ tiếng Anh khi đang ở tiếng Việt (hoặc ngược lại) rồi đổi chế độ. Nhấn ⌫ hai lần ngay sau đó để hoàn tác.") {
+                      subtitle: "Khi đang ở Tiếng Việt: tự khôi phục từ tiếng Anh mà không đổi sang chế độ Anh. Khi đang ở Tiếng Anh: tự sửa từ tiếng Việt và chuyển về Tiếng Việt. Nhấn ⌫ hai lần ngay sau đó để hoàn tác.") {
                     Toggle("Tự chuyển Anh/Việt", isOn: $state.autoSwitchByTyping)
                         .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(VKTheme.accent)
                 }
@@ -32,7 +32,7 @@ struct AutoSwitchPage: View {
             VKSectionLabel("NHỚ THEO ỨNG DỤNG")
             VKCard {
                 VKRow(title: "Tự nhớ ngôn ngữ cho từng ứng dụng",
-                      subtitle: "Ghi nhớ chế độ Việt/Anh riêng cho từng ứng dụng và tự khôi phục khi quay lại.") {
+                      subtitle: "Ghi nhớ chế độ Việt/Anh riêng cho từng ứng dụng khi bạn tự bấm đổi; tự chuyển sẽ không ghi đè lựa chọn này.") {
                     Toggle("Tự nhớ ngôn ngữ cho từng ứng dụng", isOn: $state.useSmartSwitchKey)
                         .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(VKTheme.accent)
                 }

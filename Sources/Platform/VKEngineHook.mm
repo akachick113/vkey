@@ -104,6 +104,9 @@ extern "C" {
     static bool _enValid = true;
     static bool _enAfterShortcut = false;
     static bool _enAfterDouble = false;
+    static bool _viBypassWord = false;
+    static Uint32 _viPrevRestoredKeys[MAX_BUFF];
+    static int _viPrevRestoredCount = 0;
 
     struct AutoFixUndo {
         bool active;
@@ -138,6 +141,8 @@ extern "C" {
 
     static void ResetEnglishWord(bool valid) {
         _enAfterDouble = false;
+        _viBypassWord = false;
+        _viPrevRestoredCount = 0;
         _undoneCount = 0;
         StartEnglishWord(valid);
         _enPrevN = 0;
@@ -777,7 +782,11 @@ extern "C" {
 
         if (vLanguage != _autoFixUndo.language) {
             vLanguage = _autoFixUndo.language;
-            [VKBridge engineDidSwitchLanguage];
+            if (VKShouldPersistSmartSwitch(false)) {
+                [VKBridge engineDidSwitchLanguage];
+            } else {
+                [VKBridge engineDidChangeLanguage:vLanguage];
+            }
         }
         startNewSession();
         ResetEnglishWord(false);
@@ -793,24 +802,92 @@ extern "C" {
 
     static void AutoSwitchTo(int language) {
         if (vLanguage == language) return;
+        _viPrevRestoredCount = 0;
         vLanguage = language;
-        [VKBridge engineDidSwitchLanguage];
+        if (VKShouldPersistSmartSwitch(false)) {
+            [VKBridge engineDidSwitchLanguage];
+        } else {
+            [VKBridge engineDidChangeLanguage:language];
+        }
         startNewSession();
         vAutoSwitchForget();
     }
 
     static void ApplyAutoSwitchToEnglish(int correctedCount, bool atWordBreak) {
         vAutoSwitchRequest = -1;
-        if (atWordBreak) RememberAutoFix(correctedCount); else _autoFixUndo.active = false;
-        AutoSwitchTo(0);
-        ResetEnglishWord(atWordBreak && IsWhitespaceKey(_keycode));
-        if (atWordBreak && _keycode == KEY_SPACE && vAutoSwitchRestoredCount > 0) {
-            memcpy(_enPrevKeys[0], vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount * sizeof(Uint32));
-            _enPrevCounts[0] = vAutoSwitchRestoredCount;
-            _enPrevN = 1;
-            _enPrevRestored = true;
+        const auto action = VKViAutoSwitchActionFor(atWordBreak);
+        if (action == VKViAutoSwitchKeepVietnamese) {
+            RememberAutoFix(correctedCount);
+            startNewSession();
+            vAutoSwitchForget();
+            _viBypassWord = false;
+            if (_keycode == KEY_SPACE && vAutoSwitchRestoredCount > 0 && vAutoSwitchRestoredCount < MAX_BUFF) {
+                memcpy(_viPrevRestoredKeys, vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount * sizeof(Uint32));
+                _viPrevRestoredCount = vAutoSwitchRestoredCount;
+            } else {
+                _viPrevRestoredCount = 0;
+            }
+        } else {
+            _autoFixUndo.active = false;
+            startNewSession();
+            vAutoSwitchForget();
+            _viBypassWord = true;
+            _viPrevRestoredCount = 0;
+            _enCount = 0;
+            _enValid = false;
+            _enPrevN = 0;
+            _enAfterDouble = true;
         }
-        _enAfterDouble = !atWordBreak;
+    }
+
+    // 0 = fall through to normal Vietnamese handling, 1 = pass raw event through, 2 = replaced & consumed (NULL).
+    static int HandleVietnameseSingleWordBypass() {
+        if ((OTHER_CONTROL_KEY && !PLAIN_ARROW) || _keycode == KEY_LEFT || _keycode == KEY_RIGHT) {
+            _viBypassWord = false;
+            _enCount = 0;
+            _enAfterDouble = false;
+            startNewSession();
+            vAutoSwitchForget();
+            return 0;
+        }
+        bool shift = _currentKeyboardIsJIS ? _jisLogicalShift : ((_flag & kCGEventFlagMaskShift) != 0);
+        bool caps = shift || ((_flag & kCGEventFlagMaskAlphaShift) != 0);
+        if (IsLetterKey(_keycode)) {
+            if (_enCount < MAX_BUFF - 2) _enKeys[_enCount++] = _keycode | (caps ? CAPS_MASK : 0);
+            return 1;
+        }
+        if (_keycode == KEY_DELETE) {
+            if (_enCount > 0) {
+                _enCount--;
+            } else {
+                _viBypassWord = false;
+                _enAfterDouble = false;
+                startNewSession();
+                vAutoSwitchForget();
+            }
+            return 1;
+        }
+        _viBypassWord = false;
+        bool wordEnd = _keycode == KEY_SPACE || _keycode == KEY_COMMA || _keycode == KEY_DOT || _keycode == KEY_SEMICOLON ||
+                       _keycode == KEY_RETURN || _keycode == KEY_ENTER ||
+                       (shift && (_keycode == KEY_SLASH || _keycode == KEY_1 || _keycode == KEY_QUOTE || _keycode == KEY_0)) ||
+                       (vTelexStyle != 0 && (_keycode == KEY_LEFT_BRACKET || _keycode == KEY_RIGHT_BRACKET));
+        bool fixAt = wordEnd && _keycode != KEY_RETURN && _keycode != KEY_ENTER;
+        bool afterDouble = _enAfterDouble;
+        _enAfterDouble = false;
+        int count = _enCount;
+        _enCount = 0;
+        if (afterDouble && fixAt && vAutoSwitchFixDoubledKey(_enKeys, count)) {
+            int correctedCount = pData->newCharCount;
+            SendEngineOutput();
+            RememberAutoFix(correctedCount);
+            startNewSession();
+            vAutoSwitchForget();
+            return 2;
+        }
+        startNewSession();
+        vAutoSwitchForget();
+        return 1;
     }
 
     static bool HandleEnglishKeyForAutoSwitch() {
@@ -1171,6 +1248,18 @@ extern "C" {
                 AXInvalidateFocusCache();
             }
 
+            if (_viBypassWord) {
+                int bypass = HandleVietnameseSingleWordBypass();
+                if (bypass == 1) {
+                    _lastKeystrokeTime = currentKeystrokeTime;
+                    return event;
+                }
+                if (bypass == 2) {
+                    _lastKeystrokeTime = currentKeystrokeTime;
+                    return NULL;
+                }
+            }
+
             vAutoSwitchRequest = -1;
             Uint8 capsStatus = _currentKeyboardIsJIS
                 ? (_jisLogicalShift ? 1 : ((_flag & kCGEventFlagMaskAlphaShift) ? 2 : 0))
@@ -1183,14 +1272,45 @@ extern "C" {
                             (OTHER_CONTROL_KEY) && !PLAIN_ARROW);
 
             if (pData->code == vDoNothing) {
+                if (!IsLetterKey(_keycode)) _viPrevRestoredCount = 0;
                 _lastKeystrokeTime = currentKeystrokeTime;
                 return event;
             } else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) {
                 bool autoSwitchAtBreak = (vAutoSwitchRequest == 0 && !IsLetterKey(_keycode));
+                bool isRepeatVi = false;
+                if (autoSwitchAtBreak && _keycode == KEY_SPACE &&
+                    _viPrevRestoredCount > 0 && vAutoSwitchRestoredCount == _viPrevRestoredCount) {
+                    bool sameLetters = true;
+                    for (int i = 0; i < _viPrevRestoredCount; i++) {
+                        if ((vAutoSwitchRestoredKeys[i] & CHAR_MASK) != (_viPrevRestoredKeys[i] & CHAR_MASK)) {
+                            sameLetters = false;
+                            break;
+                        }
+                    }
+                    if (sameLetters) {
+                        const int oldBPC = pData->backspaceCount;
+                        const int curCount = vAutoSwitchRestoredCount;
+                        const Uint32* prevPtr = _viPrevRestoredKeys;
+                        const int prevCount = _viPrevRestoredCount;
+                        vAutoSwitchPrevRestored = true;
+                        isRepeatVi = vAutoSwitchCheckEnglishWord(vAutoSwitchRestoredKeys, curCount, &prevPtr, &prevCount, 1);
+                        vAutoSwitchPrevRestored = false;
+                        if (isRepeatVi && (int)pData->backspaceCount >= curCount) {
+                            pData->backspaceCount = (Byte)((int)pData->backspaceCount - curCount + oldBPC);
+                            vAutoSwitchRequest = -1;
+                            _viPrevRestoredCount = 0;
+                        }
+                    }
+                }
                 int correctedCount = pData->newCharCount;
                 SendEngineOutput();
-                if (vAutoSwitchRequest == 0) {
+                if (isRepeatVi) {
+                    startNewSession();
+                    vAutoSwitchForget();
+                } else if (vAutoSwitchRequest == 0) {
                     ApplyAutoSwitchToEnglish(correctedCount, autoSwitchAtBreak);
+                } else if (!IsLetterKey(_keycode)) {
+                    _viPrevRestoredCount = 0;
                 }
             }
 

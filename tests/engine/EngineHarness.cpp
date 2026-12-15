@@ -192,6 +192,8 @@ void Session::startEnglishWord(bool valid) {
 
 void Session::resetEnglishWord(bool valid) {
     enAfterDouble_ = false;
+    viBypassWord_ = false;
+    viPrevRestoredCount_ = 0;
     undoneCount_ = 0;
     startEnglishWord(valid);
     enPrevN_ = 0;
@@ -307,6 +309,7 @@ void Session::press(const Key& key) {
             }
             startNewSession();
             vAutoSwitchForget();
+            viPrevRestoredCount_ = 0;
             enCount_ = 0; enValid_ = false; enPrevN_ = 0; enAfterDouble_ = false; undoneCount_ = 0;
             if (vLanguage == 0 && undoKeyCount_ > 0) {
                 std::memcpy(enKeys_, undoKeys_, undoKeyCount_ * sizeof(Uint32));
@@ -417,6 +420,7 @@ void Session::press(const Key& key) {
             applyEngineOutput(key, logical.keycode, isCaps);
             rememberFix(corrected, key, logical.keycode, isCaps);
             vLanguage = 1;
+            viPrevRestoredCount_ = 0;
             startNewSession();
             vAutoSwitchForget();
             return;
@@ -426,10 +430,62 @@ void Session::press(const Key& key) {
     }
 
     // Vietnamese mode
+    if (viBypassWord_) {
+        const bool shift = isJIS_ ? logical.shift : (key.caps == 1);
+        if (logical.keycode == KEY_LEFT || logical.keycode == KEY_RIGHT) {
+            viBypassWord_ = false;
+            enCount_ = 0;
+            enAfterDouble_ = false;
+            startNewSession();
+            vAutoSwitchForget();
+        } else if (isLetterKey(logical.keycode)) {
+            if (enCount_ < MAX_BUFF - 2) enKeys_[enCount_++] = logical.keycode | (isCaps ? CAPS_MASK : 0);
+            appendRaw(key);
+            return;
+        } else if (logical.keycode == KEY_DELETE) {
+            if (enCount_ > 0) {
+                enCount_--;
+            } else {
+                viBypassWord_ = false;
+                enAfterDouble_ = false;
+                startNewSession();
+                vAutoSwitchForget();
+            }
+            appendRaw(key);
+            return;
+        } else {
+            viBypassWord_ = false;
+            const bool wordEnd = logical.keycode == KEY_SPACE || logical.keycode == KEY_COMMA ||
+                                 logical.keycode == KEY_DOT || logical.keycode == KEY_SEMICOLON ||
+                                 logical.keycode == KEY_RETURN || logical.keycode == KEY_ENTER ||
+                                 (shift && (logical.keycode == KEY_SLASH || logical.keycode == KEY_1 ||
+                                            logical.keycode == KEY_QUOTE || logical.keycode == KEY_0)) ||
+                                 (vTelexStyle != 0 && (logical.keycode == KEY_LEFT_BRACKET || logical.keycode == KEY_RIGHT_BRACKET));
+            const bool fixAt = wordEnd && logical.keycode != KEY_RETURN && logical.keycode != KEY_ENTER;
+            const bool afterDouble = enAfterDouble_;
+            enAfterDouble_ = false;
+            const int count = enCount_;
+            enCount_ = 0;
+            if (afterDouble && fixAt && vAutoSwitchFixDoubledKey(enKeys_, count)) {
+                const int corrected = state_->newCharCount;
+                applyEngineOutput(key, logical.keycode, isCaps);
+                rememberFix(corrected, key, logical.keycode, isCaps);
+                startNewSession();
+                vAutoSwitchForget();
+                return;
+            }
+            startNewSession();
+            vAutoSwitchForget();
+            appendRaw(key);
+            return;
+        }
+    }
+
     vAutoSwitchRequest = -1;
     const Uint8 capsStatus = isJIS_ ? (logical.shift ? 1 : (key.caps == 2 ? 2 : 0)) : key.caps;
     vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, logical.keycode, capsStatus, false);
     if (state_->code == vDoNothing) {
+        if (!isLetterKey(logical.keycode)) viPrevRestoredCount_ = 0;
         appendRaw(key);
         return;
     }
@@ -438,25 +494,63 @@ void Session::press(const Key& key) {
         throw std::runtime_error("Unexpected engine action: " + std::to_string(state_->code));
     }
     const bool atBreak = vAutoSwitchRequest == 0 && !isLetterKey(logical.keycode);
+    bool isRepeatVi = false;
+    if (atBreak && logical.keycode == KEY_SPACE &&
+        viPrevRestoredCount_ > 0 && vAutoSwitchRestoredCount == viPrevRestoredCount_) {
+        bool sameLetters = true;
+        for (int i = 0; i < viPrevRestoredCount_; i++) {
+            if ((vAutoSwitchRestoredKeys[i] & CHAR_MASK) != (viPrevRestoredKeys_[i] & CHAR_MASK)) {
+                sameLetters = false;
+                break;
+            }
+        }
+        if (sameLetters) {
+            const int oldBPC = state_->backspaceCount;
+            const int curCount = vAutoSwitchRestoredCount;
+            const Uint32* prevPtr = viPrevRestoredKeys_;
+            const int prevCount = viPrevRestoredCount_;
+            vAutoSwitchPrevRestored = true;
+            isRepeatVi = vAutoSwitchCheckEnglishWord(vAutoSwitchRestoredKeys, curCount, &prevPtr, &prevCount, 1);
+            vAutoSwitchPrevRestored = false;
+            if (isRepeatVi && static_cast<int>(state_->backspaceCount) >= curCount) {
+                state_->backspaceCount = static_cast<Byte>(static_cast<int>(state_->backspaceCount) - curCount + oldBPC);
+                vAutoSwitchRequest = -1;
+                viPrevRestoredCount_ = 0;
+            }
+        }
+    }
     const int corrected = state_->newCharCount;
     applyEngineOutput(key, logical.keycode, isCaps);
-    if (vAutoSwitchRequest == 0) {
-        vAutoSwitchRequest = -1;
-        if (atBreak) rememberFix(corrected, key, logical.keycode, isCaps);
-        else undoActive_ = false;
-        vLanguage = 0;
+    if (isRepeatVi) {
         startNewSession();
         vAutoSwitchForget();
-        enCount_ = 0;
-        enValid_ = atBreak && isWhitespace(logical.keycode);
-        enPrevN_ = 0;
-        if (logical.keycode == KEY_SPACE && vAutoSwitchRestoredCount > 0) {
-            std::memcpy(enPrevKeys_[0], vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount * sizeof(Uint32));
-            enPrevCounts_[0] = vAutoSwitchRestoredCount;
-            enPrevN_ = 1;
-            enPrevRestored_ = true;
+    } else if (vAutoSwitchRequest == 0) {
+        vAutoSwitchRequest = -1;
+        const auto action = VKViAutoSwitchActionFor(atBreak);
+        if (action == VKViAutoSwitchKeepVietnamese) {
+            rememberFix(corrected, key, logical.keycode, isCaps);
+            startNewSession();
+            vAutoSwitchForget();
+            viBypassWord_ = false;
+            if (logical.keycode == KEY_SPACE && vAutoSwitchRestoredCount > 0 && vAutoSwitchRestoredCount < MAX_BUFF) {
+                std::memcpy(viPrevRestoredKeys_, vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount * sizeof(Uint32));
+                viPrevRestoredCount_ = vAutoSwitchRestoredCount;
+            } else {
+                viPrevRestoredCount_ = 0;
+            }
+        } else {
+            undoActive_ = false;
+            startNewSession();
+            vAutoSwitchForget();
+            viBypassWord_ = true;
+            viPrevRestoredCount_ = 0;
+            enCount_ = 0;
+            enValid_ = false;
+            enPrevN_ = 0;
+            enAfterDouble_ = true;
         }
-        enAfterDouble_ = !atBreak;
+    } else if (!isLetterKey(logical.keycode)) {
+        viPrevRestoredCount_ = 0;
     }
 }
 
